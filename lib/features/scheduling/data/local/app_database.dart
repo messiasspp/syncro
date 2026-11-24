@@ -263,6 +263,28 @@ class AppDatabase extends GeneratedDatabase {
     _emitTableChange('event_types');
   }
 
+  Future<void> deleteEventType(String id) async {
+    await transaction(() async {
+      await customStatement(
+        'DELETE FROM appointments WHERE event_type_id = ?',
+        [id],
+      );
+      await customStatement(
+        'DELETE FROM protocol_enrollments WHERE event_type_id = ?',
+        [id],
+      );
+      await customStatement(
+        'UPDATE entities SET default_event_type_id = NULL WHERE default_event_type_id = ?',
+        [id],
+      );
+      await customStatement(
+        'DELETE FROM event_types WHERE id = ?',
+        [id],
+      );
+    });
+    _emitTableChange('*');
+  }
+
   EventType _mapRowToEventType(QueryRow row) {
     final constraintName = row.read<String>('work_hours_constraint');
     final modeName = row.read<String>('scheduling_mode');
@@ -338,6 +360,24 @@ class AppDatabase extends GeneratedDatabase {
       ],
     );
     _emitTableChange('entities');
+  }
+
+  Future<void> deleteEntity(String id) async {
+    await transaction(() async {
+      await customStatement(
+        'DELETE FROM appointments WHERE entity_id = ?',
+        [id],
+      );
+      await customStatement(
+        'DELETE FROM protocol_enrollments WHERE entity_id = ?',
+        [id],
+      );
+      await customStatement(
+        'DELETE FROM entities WHERE id = ?',
+        [id],
+      );
+    });
+    _emitTableChange('*');
   }
 
   Entity _mapRowToEntity(QueryRow row) {

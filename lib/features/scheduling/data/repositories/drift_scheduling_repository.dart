@@ -40,6 +40,9 @@ class DriftSchedulingRepository implements SchedulingRepository {
       _db.upsertEventType(eventType);
 
   @override
+  Future<void> deleteEventType(String id) => _db.deleteEventType(id);
+
+  @override
   Future<List<Entity>> getAllEntities() => _db.getAllEntities();
 
   @override
@@ -50,6 +53,9 @@ class DriftSchedulingRepository implements SchedulingRepository {
 
   @override
   Future<void> upsertEntity(Entity entity) => _db.upsertEntity(entity);
+
+  @override
+  Future<void> deleteEntity(String id) => _db.deleteEntity(id);
 
   @override
   Future<List<ProtocolEnrollment>> getAllProtocolEnrollments() =>

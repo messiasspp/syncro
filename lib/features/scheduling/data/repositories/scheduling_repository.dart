@@ -20,12 +20,14 @@ abstract class SchedulingRepository {
   Future<EventType?> getEventTypeById(String id);
   Stream<List<EventType>> watchAllEventTypes();
   Future<void> upsertEventType(EventType eventType);
+  Future<void> deleteEventType(String id);
 
   // Entities
   Future<List<Entity>> getAllEntities();
   Future<Entity?> getEntityById(String id);
   Stream<List<Entity>> watchAllEntities();
   Future<void> upsertEntity(Entity entity);
+  Future<void> deleteEntity(String id);
 
   // Protocol Enrollments
   Future<List<ProtocolEnrollment>> getAllProtocolEnrollments();
@@ -113,6 +115,26 @@ class InMemorySchedulingRepository implements SchedulingRepository {
   }
 
   @override
+  Future<void> deleteEventType(String id) async {
+    _appointments.removeWhere((_, a) => a.eventTypeId == id);
+    _enrollments.removeWhere((_, p) => p.eventTypeId == id);
+    for (final entry in _entities.entries.toList()) {
+      final e = entry.value;
+      if (e.defaultEventTypeId == id) {
+        _entities[entry.key] = Entity(
+          id: e.id,
+          name: e.name,
+          phone: e.phone,
+          email: e.email,
+          customAvailabilityOverrides: e.customAvailabilityOverrides,
+        );
+      }
+    }
+    _eventTypes.remove(id);
+    _notify();
+  }
+
+  @override
   Future<List<Entity>> getAllEntities() async {
     final list = _entities.values.toList()
       ..sort((a, b) => a.name.compareTo(b.name));
@@ -128,6 +150,14 @@ class InMemorySchedulingRepository implements SchedulingRepository {
   @override
   Future<void> upsertEntity(Entity entity) async {
     _entities[entity.id] = entity;
+    _notify();
+  }
+
+  @override
+  Future<void> deleteEntity(String id) async {
+    _appointments.removeWhere((_, a) => a.entityId == id);
+    _enrollments.removeWhere((_, p) => p.entityId == id);
+    _entities.remove(id);
     _notify();
   }
 

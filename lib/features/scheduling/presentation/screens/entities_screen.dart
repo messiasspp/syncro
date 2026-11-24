@@ -15,6 +15,7 @@ import '../../domain/models/work_schedule.dart';
 import '../../domain/services/protocol_cascade_service.dart';
 import '../providers/scheduling_providers.dart';
 import '../widgets/confirmation_sheet.dart';
+import '../widgets/person_form_sheet.dart';
 
 /// Tab 3: Glassmorphic Directory of Participants (Friends & Clinical Patients)
 /// with 24-Visit Protocol Heatmap & Roadmaps.
@@ -36,6 +37,8 @@ class EntitiesScreen extends ConsumerStatefulWidget {
 class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
   /// 10 participant cards per page, at most 30 mounted at once.
   final WindowedPager _pager = WindowedPager(pageSize: 10, maxWindow: 30);
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -47,6 +50,7 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _pager.detach();
     super.dispose();
   }
@@ -61,13 +65,24 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
     final workSchedule =
         ref.watch(workScheduleStreamProvider).valueOrNull ?? const WorkSchedule();
 
-    final entities = entitiesAsync.valueOrNull ?? const <Entity>[];
+    final allEntities = entitiesAsync.valueOrNull ?? const <Entity>[];
     final eventTypes = eventTypesAsync.valueOrNull ?? const <EventType>[];
     final enrollments =
         enrollmentsAsync.valueOrNull ?? const <ProtocolEnrollment>[];
     final appointments = appointmentsAsync.valueOrNull ?? const <Appointment>[];
 
     final eventTypeById = {for (final et in eventTypes) et.id: et};
+    final q = _searchQuery.trim().toLowerCase();
+    final entities = q.isEmpty
+        ? allEntities
+        : allEntities.where((e) {
+            final group = eventTypeById[e.defaultEventTypeId];
+            return e.name.toLowerCase().contains(q) ||
+                (e.phone?.toLowerCase().contains(q) ?? false) ||
+                (e.email?.toLowerCase().contains(q) ?? false) ||
+                (group?.name.toLowerCase().contains(q) ?? false) ||
+                (group?.effectiveCode.toLowerCase().contains(q) ?? false);
+          }).toList();
     final enrollmentByEntityId = {for (final p in enrollments) p.entityId: p};
     // Single pass grouping instead of filtering all appointments per card.
     final appointmentsByEntityId = <String, List<Appointment>>{};
@@ -81,7 +96,7 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
     final windowEnd = _pager.visibleEnd(total);
     final windowCount = windowEnd - windowStart;
     final hasEarlier = _pager.hasEarlier && windowStart > 0;
-    // Slot 0 = section header, slot 1 = optional "Show earlier".
+    // Slot 0 = section header + search bar, slot 1 = optional "Show earlier".
     final leading = 1 + (hasEarlier ? 1 : 0);
 
     return ListView.builder(
@@ -94,12 +109,49 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
         if (index == 0) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 14),
-            child: Text(
-              strings.entitiesHeader,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  strings.entitiesHeader,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.2,
+                      ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _searchCtrl,
+                  onChanged: (val) {
+                    setState(() {
+                      _searchQuery = val;
+                      _pager.reset();
+                    });
+                  },
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() {
+                                _searchQuery = '';
+                                _pager.reset();
+                              });
+                            },
+                          )
+                        : null,
+                    hintText: strings.isPt
+                        ? 'Buscar pessoa, grupo, telefone...'
+                        : 'Search people, group, phone...',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
+                ),
+              ],
             ),
           );
         }
@@ -134,6 +186,19 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
               entityAppointments:
                   appointmentsByEntityId[entity.id] ?? const <Appointment>[],
               strings: strings,
+              onEdit: () => _showCreateEntityDialog(
+                context,
+                ref,
+                strings,
+                eventTypes,
+                existing: entity,
+              ),
+              onDelete: () => _confirmDeleteEntity(
+                context,
+                ref,
+                entity: entity,
+                strings: strings,
+              ),
               onCreateCustomProtocol: () => _showCustomProtocolWizardDialog(
                 context,
                 ref,
@@ -155,126 +220,65 @@ Future<void> _showCreateEntityDialog(
   BuildContext context,
   WidgetRef ref,
   AppStrings strings,
-  List<EventType> eventTypes,
-) async {
-  final nameCtrl = TextEditingController();
-  final phoneCtrl = TextEditingController();
-  final emailCtrl = TextEditingController();
-  String? selectedEventTypeId =
-      eventTypes.isNotEmpty ? eventTypes.first.id : null;
-
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) {
-          return AlertDialog(
-            title: Text(strings.newEntityButton),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: InputDecoration(
-                      labelText: strings.isPt ? 'Nome Completo' : 'Full Name',
-                      hintText: 'e.g. Alex / Patient 103',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (eventTypes.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: selectedEventTypeId,
-                      decoration: InputDecoration(
-                        labelText: strings.isPt
-                            ? 'Grupo Padrão'
-                            : 'Default Group',
-                      ),
-                      items: eventTypes
-                          .map(
-                            (et) => DropdownMenuItem(
-                              value: et.id,
-                              child: Text(et.name),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) =>
-                          setModalState(() => selectedEventTypeId = val),
-                    ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: phoneCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'WhatsApp / Phone',
-                      hintText: '+1-555-0199',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: emailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      hintText: 'participant@example.com',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(strings.isPt ? 'Cancelar' : 'Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final name = nameCtrl.text.trim();
-                  if (name.isEmpty) return;
-                  final repo = ref.read(schedulingRepositoryProvider);
-                  String targetTypeId;
-                  if (selectedEventTypeId != null) {
-                    targetTypeId = selectedEventTypeId!;
-                  } else {
-                    targetTypeId = 'et_default_general';
-                    final primaryCal = ref.read(activePrimaryCalendarProvider);
-                    await repo.upsertEventType(
-                      EventType(
-                        id: targetTypeId,
-                        name: strings.isPt
-                            ? 'Geral / Pessoal'
-                            : 'General / Personal',
-                        colorHex: '#6366F1',
-                        workHoursConstraint: WorkHoursConstraint.bothFlexible,
-                        minDuration: const Duration(minutes: 45),
-                        maxDuration: const Duration(minutes: 60),
-                        calendarMappingId: primaryCal?.id,
-                      ),
-                    );
-                  }
-                  final entity = Entity(
-                    id: 'entity_${DateTime.now().millisecondsSinceEpoch}',
-                    name: name,
-                    defaultEventTypeId: targetTypeId,
-                    phone: phoneCtrl.text.trim().isEmpty
-                        ? null
-                        : phoneCtrl.text.trim(),
-                    email: emailCtrl.text.trim().isEmpty
-                        ? null
-                        : emailCtrl.text.trim(),
-                  );
-                  await repo.upsertEntity(entity);
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: Text(strings.isPt ? 'Salvar' : 'Save'),
-              ),
-            ],
-          );
-        },
-      );
-    },
+  List<EventType> eventTypes, {
+  Entity? existing,
+}) {
+  return PersonFormSheet.show(
+    context,
+    existing: existing,
+    initialEventTypes: eventTypes,
   );
+}
+
+Future<void> _confirmDeleteEntity(
+  BuildContext context,
+  WidgetRef ref, {
+  required Entity entity,
+  required AppStrings strings,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(
+        strings.isPt
+            ? 'Excluir "${entity.name}"?'
+            : 'Delete "${entity.name}"?',
+      ),
+      content: Text(
+        strings.isPt
+            ? 'Isso removerá esta pessoa e todos os agendamentos vinculados a ela do Syncro e do Google Calendar.'
+            : 'This will remove this person and all their scheduled appointments from Syncro and Google Calendar.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(strings.cancelAction),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: SyncroColors.coralAlert,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(strings.isPt ? 'Excluir' : 'Delete'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+
+  final repo = ref.read(schedulingRepositoryProvider);
+  final syncSvc = ref.read(calendarSyncServiceProvider);
+  final allApts = await repo.getAllAppointments();
+  for (final apt in allApts) {
+    if (apt.entityId == entity.id) {
+      await syncSvc.deleteAppointmentFromCalendar(apt);
+    }
+  }
+  await repo.deleteEntity(entity.id);
+  ref.invalidate(externalCalendarEventsProvider);
+  ref.invalidate(calendarConflictsProvider);
 }
 
 class _EntityGlassCard extends StatelessWidget {
@@ -283,6 +287,8 @@ class _EntityGlassCard extends StatelessWidget {
   final ProtocolEnrollment? enrollment;
   final List<Appointment> entityAppointments;
   final AppStrings strings;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
   final VoidCallback onCreateCustomProtocol;
 
   const _EntityGlassCard({
@@ -291,6 +297,8 @@ class _EntityGlassCard extends StatelessWidget {
     required this.enrollment,
     required this.entityAppointments,
     required this.strings,
+    required this.onEdit,
+    required this.onDelete,
     required this.onCreateCustomProtocol,
   });
 
@@ -382,6 +390,22 @@ class _EntityGlassCard extends StatelessWidget {
                     color: color,
                   ),
                 ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: strings.isPt ? 'Editar Pessoa' : 'Edit Person',
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                onPressed: onEdit,
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: strings.isPt ? 'Excluir Pessoa' : 'Delete Person',
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: SyncroColors.coralAlert,
+                ),
+                onPressed: onDelete,
               ),
             ],
           ),

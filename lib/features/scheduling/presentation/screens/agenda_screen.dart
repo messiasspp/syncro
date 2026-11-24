@@ -40,6 +40,8 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
   DateTime? _selectedDateFilter;
   bool _userHasManuallyPaged = false;
   DateTime? _lastAutoPageTime;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
 
   /// Windowed lazy loading over day groups: 7 days per page, at most 21
   /// days mounted at once (older days are trimmed from the top).
@@ -63,6 +65,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _pager.detach();
     super.dispose();
   }
@@ -144,11 +147,29 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
             .where((a) => a.eventTypeId == _selectedEventTypeId)
             .toList();
 
+    final trimmedQuery = _searchQuery.trim().toLowerCase();
+    final filteredBySearch = trimmedQuery.isEmpty
+        ? filteredByType
+        : filteredByType.where((apt) {
+            final entity = entityById[apt.entityId];
+            final et = eventTypeById[apt.eventTypeId];
+            final title = (entity?.name ?? apt.entityId).toLowerCase();
+            final phone = (entity?.phone ?? '').toLowerCase();
+            final email = (entity?.email ?? '').toLowerCase();
+            final etName = (et?.name ?? '').toLowerCase();
+            final etCode = (et?.effectiveCode ?? '').toLowerCase();
+            return title.contains(trimmedQuery) ||
+                phone.contains(trimmedQuery) ||
+                email.contains(trimmedQuery) ||
+                etName.contains(trimmedQuery) ||
+                etCode.contains(trimmedQuery);
+          }).toList();
+
     // Distinct calendar dates for the interactive horizontal date ribbon,
     // with up to 3 category dot colors per date precomputed in one pass.
     final distinctDates = <DateTime>[];
     final dotSetsByDate = <DateTime, Set<Color>>{};
-    for (final apt in filteredByType) {
+    for (final apt in filteredBySearch) {
       final d = DateTime(
         apt.timeRange.start.year,
         apt.timeRange.start.month,
@@ -170,27 +191,27 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
 
     final filtered = switch (_viewMode) {
       AgendaViewMode.timeline => _selectedDateFilter == null
-          ? filteredByType
-          : filteredByType
+          ? filteredBySearch
+          : filteredBySearch
               .where((apt) =>
                   _isSameDay(apt.timeRange.start, _selectedDateFilter!))
               .toList(),
       AgendaViewMode.month => _selectedDateFilter != null
-          ? filteredByType
+          ? filteredBySearch
               .where((apt) =>
                   _isSameDay(apt.timeRange.start, _selectedDateFilter!))
               .toList()
-          : filteredByType.where((apt) {
+          : filteredBySearch.where((apt) {
               final s = apt.timeRange.start;
               return s.year == _focusedDate.year &&
                   s.month == _focusedDate.month;
             }).toList(),
       AgendaViewMode.week => _selectedDateFilter != null
-          ? filteredByType
+          ? filteredBySearch
               .where((apt) =>
                   _isSameDay(apt.timeRange.start, _selectedDateFilter!))
               .toList()
-          : filteredByType.where((apt) {
+          : filteredBySearch.where((apt) {
               final s = apt.timeRange.start;
               final start = _startOfWeek(_focusedDate);
               final end = _endOfWeek(_focusedDate);
@@ -440,7 +461,43 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                   }),
                   strings: strings,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
+
+                // Instant Search Bar
+                TextField(
+                  controller: _searchCtrl,
+                  onChanged: (val) => _applyFilter(() {
+                    _searchQuery = val;
+                    _selectedDateFilter = null;
+                  }),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              _applyFilter(() {
+                                _searchQuery = '';
+                                _selectedDateFilter = null;
+                              });
+                            },
+                          )
+                        : null,
+                    hintText: strings.isPt
+                        ? 'Buscar evento, pessoa ou grupo...'
+                        : 'Search event, person, or group...',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
 
                 // 3. Category Filter Strip
                 SingleChildScrollView(

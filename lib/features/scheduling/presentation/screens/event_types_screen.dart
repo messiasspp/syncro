@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/l10n/app_strings.dart';
@@ -10,6 +9,7 @@ import '../../domain/models/event_type.dart';
 import '../../domain/models/external_calendar.dart';
 import '../providers/scheduling_providers.dart';
 import '../widgets/confirmation_sheet.dart';
+import '../widgets/group_form_sheet.dart';
 
 /// Tab 2: Glassmorphic Event Types & Rule Engine Management Screen.
 class EventTypesScreen extends ConsumerStatefulWidget {
@@ -112,306 +112,13 @@ class _EventTypesScreenState extends ConsumerState<EventTypesScreen> {
   }
 }
 
-class _UpperCaseCodeFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final sanitized = EventType.sanitizeCode(newValue.text);
-    return TextEditingValue(
-      text: sanitized,
-      selection: TextSelection.collapsed(offset: sanitized.length),
-    );
-  }
-}
-
 Future<void> _showCreateEventTypeDialog(
   BuildContext context,
   WidgetRef ref,
   AppStrings strings, {
   EventType? existing,
-}) async {
-  final nameCtrl = TextEditingController(text: existing?.name ?? '');
-  final codeCtrl = TextEditingController(text: existing?.effectiveCode ?? '');
-  final minDurCtrl = TextEditingController(
-    text: (existing?.minDuration.inMinutes ?? 45).toString(),
-  );
-  final maxDurCtrl = TextEditingController(
-    text: (existing?.maxDuration.inMinutes ?? 60).toString(),
-  );
-  final bufBeforeCtrl = TextEditingController(
-    text: (existing?.bufferBefore.inMinutes ?? 10).toString(),
-  );
-  final bufAfterCtrl = TextEditingController(
-    text: (existing?.bufferAfter.inMinutes ?? 10).toString(),
-  );
-  var selectedConstraint =
-      existing?.workHoursConstraint ?? WorkHoursConstraint.outsideWorkHours;
-  var selectedMode = existing?.schedulingMode ?? SchedulingMode.suggestTopRanked;
-  var selectedHex = existing?.colorHex ?? '#6366F1';
-  var userEditedCode = existing != null && existing.code.trim().isNotEmpty;
-
-  final colorOptions = <String>[
-    '#6366F1',
-    '#14B8A6',
-    '#EC4899',
-    '#F59E0B',
-    '#3B82F6',
-    if (existing != null &&
-        !const ['#6366F1', '#14B8A6', '#EC4899', '#F59E0B', '#3B82F6']
-            .contains(existing.colorHex))
-      existing.colorHex,
-  ];
-
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) {
-          return AlertDialog(
-            title: Text(
-              existing != null
-                  ? (strings.isPt
-                      ? 'Editar Grupo e Código'
-                      : 'Edit Group & Code')
-                  : strings.newEventTypeButton,
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: nameCtrl,
-                          onChanged: (val) {
-                            if (!userEditedCode) {
-                              codeCtrl.text = val.trim().isEmpty
-                                  ? ''
-                                  : EventType.generateDefaultCode(val);
-                            }
-                          },
-                          decoration: InputDecoration(
-                            labelText: strings.isPt
-                                ? 'Nome do Grupo'
-                                : 'Group Name',
-                            hintText: 'Mounjaro Clinical Study',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: codeCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          inputFormatters: [_UpperCaseCodeFormatter()],
-                          onChanged: (_) => userEditedCode = true,
-                          decoration: InputDecoration(
-                            labelText: strings.isPt
-                                ? 'Código (Máx 4)'
-                                : 'Code (Max 4)',
-                            hintText: 'MCS',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<WorkHoursConstraint>(
-                    isExpanded: true,
-                    initialValue: selectedConstraint,
-                    decoration: InputDecoration(
-                      labelText: strings.isPt
-                          ? 'Regra de Expediente'
-                          : 'Work Boundary Rule',
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: WorkHoursConstraint.workHoursOnly,
-                        child: Text(strings.workHoursOnlyLabel),
-                      ),
-                      DropdownMenuItem(
-                        value: WorkHoursConstraint.outsideWorkHours,
-                        child: Text(strings.outsideWorkHoursLabel),
-                      ),
-                      DropdownMenuItem(
-                        value: WorkHoursConstraint.bothFlexible,
-                        child: Text(strings.bothFlexibleLabel),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() => selectedConstraint = v);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<SchedulingMode>(
-                    isExpanded: true,
-                    initialValue: selectedMode,
-                    decoration: InputDecoration(
-                      labelText:
-                          strings.isPt ? 'Modo de Alocação' : 'Scheduling Mode',
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: SchedulingMode.instantAuto,
-                        child: Text(strings.instantAutoLabel),
-                      ),
-                      DropdownMenuItem(
-                        value: SchedulingMode.suggestTopRanked,
-                        child: Text(strings.suggestTopRankedLabel),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() => selectedMode = v);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: minDurCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Min (min)',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: maxDurCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Max (min)',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: bufBeforeCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Pre-Buffer (m)',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: bufAfterCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Post-Buffer (m)',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    children: [
-                      for (final hex in colorOptions)
-                        GestureDetector(
-                          onTap: () => setModalState(() => selectedHex = hex),
-                          child: CircleAvatar(
-                            radius: 16,
-                            backgroundColor: parseHexColor(hex),
-                            child: selectedHex == hex
-                                ? const Icon(
-                                    Icons.check,
-                                    size: 16,
-                                    color: Colors.white,
-                                  )
-                                : null,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(strings.isPt ? 'Cancelar' : 'Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final name = nameCtrl.text.trim();
-                  if (name.isEmpty) return;
-                  final finalCode = EventType.sanitizeCode(
-                    codeCtrl.text.trim().isNotEmpty
-                        ? codeCtrl.text.trim()
-                        : EventType.generateDefaultCode(name),
-                  );
-                  final minMin = int.tryParse(minDurCtrl.text) ?? 45;
-                  final maxMin = int.tryParse(maxDurCtrl.text) ?? minMin;
-                  final preMin = int.tryParse(bufBeforeCtrl.text) ?? 0;
-                  final postMin = int.tryParse(bufAfterCtrl.text) ?? 0;
-
-                  final primaryCal = ref.read(activePrimaryCalendarProvider);
-                  final initialCalId = (primaryCal != null &&
-                          primaryCal.name.trim().toLowerCase() == 'syncro')
-                      ? primaryCal.id
-                      : null;
-                  final newEt = EventType(
-                    id: existing?.id ??
-                        'et_${DateTime.now().millisecondsSinceEpoch}',
-                    name: name,
-                    code: finalCode,
-                    colorHex: selectedHex,
-                    workHoursConstraint: selectedConstraint,
-                    minDuration: Duration(minutes: minMin),
-                    maxDuration: Duration(
-                      minutes: maxMin < minMin ? minMin : maxMin,
-                    ),
-                    bufferBefore: Duration(minutes: preMin),
-                    bufferAfter: Duration(minutes: postMin),
-                    schedulingMode: selectedMode,
-                    allowedTimeWindows:
-                        existing?.allowedTimeWindows ?? const [],
-                    calendarMappingId:
-                        existing?.calendarMappingId ?? initialCalId,
-                  );
-                  await ref
-                      .read(schedulingRepositoryProvider)
-                      .upsertEventType(newEt);
-                  try {
-                    await ref
-                        .read(calendarSyncServiceProvider)
-                        .ensureDedicatedCalendarForEventType(newEt);
-                    if (existing != null) {
-                      await ref.read(calendarSyncServiceProvider).syncAll();
-                    }
-                    ref.invalidate(externalCalendarsFutureProvider);
-                    ref.invalidate(externalCalendarEventsProvider);
-                  } catch (_) {}
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: Text(strings.isPt ? 'Salvar' : 'Save'),
-              ),
-            ],
-          );
-        },
-      );
-    },
-  );
+}) {
+  return GroupFormSheet.show(context, existing: existing);
 }
 
 class _EventTypeGlassCard extends ConsumerWidget {
@@ -539,6 +246,21 @@ class _EventTypeGlassCard extends ConsumerWidget {
                   existing: eventType,
                 ),
               ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: strings.isPt ? 'Excluir Grupo' : 'Delete Group',
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: SyncroColors.coralAlert,
+                ),
+                onPressed: () => _confirmDeleteEventType(
+                  context,
+                  ref,
+                  eventType: eventType,
+                  strings: strings,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -645,6 +367,57 @@ class _EventTypeGlassCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+Future<void> _confirmDeleteEventType(
+  BuildContext context,
+  WidgetRef ref, {
+  required EventType eventType,
+  required AppStrings strings,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(
+        strings.isPt
+            ? 'Excluir "${eventType.name}"?'
+            : 'Delete "${eventType.name}"?',
+      ),
+      content: Text(
+        strings.isPt
+            ? 'Isso removerá este Grupo e todos os agendamentos vinculados a ele do Syncro e do Google Calendar.'
+            : 'This will remove this Group and all its scheduled appointments from Syncro and Google Calendar.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(strings.cancelAction),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: SyncroColors.coralAlert,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(strings.isPt ? 'Excluir' : 'Delete'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+
+  final repo = ref.read(schedulingRepositoryProvider);
+  final syncSvc = ref.read(calendarSyncServiceProvider);
+  final allApts = await repo.getAllAppointments();
+  for (final apt in allApts) {
+    if (apt.eventTypeId == eventType.id) {
+      await syncSvc.deleteAppointmentFromCalendar(apt);
+    }
+  }
+  await repo.deleteEventType(eventType.id);
+  ref.invalidate(externalCalendarEventsProvider);
+  ref.invalidate(calendarConflictsProvider);
 }
 
 Future<void> _showCalendarRoutingDialog(

@@ -229,3 +229,8 @@ final externalCalendarEventsProvider =
   allExternal.sort((a, b) => a.timeRange.compareTo(b.timeRange));
   return allExternal;
 });
+
+/// Advance notification reminder lead time in minutes before scheduled events.
+final reminderLeadMinutesProvider = StateProvider<int>((ref) {
+  return 30;
+});

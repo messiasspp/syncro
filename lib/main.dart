@@ -19,6 +19,7 @@ import 'features/scheduling/presentation/screens/event_types_screen.dart';
 import 'features/scheduling/presentation/screens/scheduler_screen.dart';
 import 'features/scheduling/presentation/screens/settings_screen.dart';
 import 'features/scheduling/presentation/widgets/calendar_connect_sheet.dart';
+import 'features/scheduling/presentation/widgets/quick_create_event_sheet.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -92,6 +93,20 @@ class _SyncroHomeScreenState extends ConsumerState<SyncroHomeScreen>
         ref.invalidate(externalCalendarsFutureProvider);
         ref.invalidate(externalCalendarEventsProvider);
         ref.invalidate(calendarConflictsProvider);
+        if (!mounted) return;
+        try {
+          final leadMinutes = ref.read(reminderLeadMinutesProvider);
+          final appointments =
+              await ref.read(appointmentsStreamProvider.future);
+          final eventTypes = await ref.read(eventTypesStreamProvider.future);
+          final entities = await ref.read(entitiesStreamProvider.future);
+          await LocalNotificationService.instance.syncUpcomingReminders(
+            appointments: appointments,
+            leadMinutes: leadMinutes,
+            eventTypesById: {for (final et in eventTypes) et.id: et},
+            entitiesById: {for (final e in entities) e.id: e},
+          );
+        } catch (_) {}
         if (!mounted) return;
         try {
           final conflicts = await ref.read(calendarConflictsProvider.future);
@@ -181,10 +196,13 @@ class _SyncroHomeScreenState extends ConsumerState<SyncroHomeScreen>
       0 => (
           strings.quickScheduleButton,
           Icons.add_rounded,
-          () {
-            ref.read(isActionDockedProvider.notifier).state = false;
-            ref.read(selectedTabIndexProvider.notifier).state = 3;
-          }
+          () => QuickCreateEventSheet.show(
+                context,
+                onOpenSmartScheduler: () {
+                  ref.read(isActionDockedProvider.notifier).state = false;
+                  ref.read(selectedTabIndexProvider.notifier).state = 3;
+                },
+              ),
         ),
       1 => (
           strings.newEventTypeButton,

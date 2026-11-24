@@ -30,6 +30,8 @@
 	<string>Syncro accesses your calendar to detect busy time blocks and schedule appointments into dedicated sub-calendars without collisions.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Syncro requires full calendar access to create dedicated sub-calendars and synchronize your scheduled protocol visits.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Syncro accesses your contacts when you choose to import a participant's name, phone number, and email.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

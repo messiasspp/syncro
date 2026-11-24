@@ -398,7 +398,76 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
+                const SizedBox(height: 14),
+                Text(
+                  strings.isPt
+                      ? 'Lembrete Antecipado de Eventos'
+                      : 'Advance Event Reminder',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
                 const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final option in const [
+                      (minutes: 15, label: '15m'),
+                      (minutes: 30, label: '30m'),
+                      (minutes: 60, label: '1h'),
+                      (minutes: 1440, label: '1d'),
+                    ])
+                      ChoiceChip(
+                        label: Text(
+                          option.label,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        selected:
+                            ref.watch(reminderLeadMinutesProvider) ==
+                            option.minutes,
+                        onSelected: (selected) async {
+                          if (!selected) return;
+                          HapticFeedback.selectionClick();
+                          ref
+                              .read(reminderLeadMinutesProvider.notifier)
+                              .state = option.minutes;
+                          try {
+                            final appointments = await ref.read(
+                              appointmentsStreamProvider.future,
+                            );
+                            final eventTypes = await ref.read(
+                              eventTypesStreamProvider.future,
+                            );
+                            final entities = await ref.read(
+                              entitiesStreamProvider.future,
+                            );
+                            await LocalNotificationService.instance
+                                .syncUpcomingReminders(
+                              appointments: appointments,
+                              leadMinutes: option.minutes,
+                              eventTypesById: {
+                                for (final et in eventTypes) et.id: et,
+                              },
+                              entitiesById: {for (final e in entities) e.id: e},
+                            );
+                          } catch (_) {}
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                strings.isPt
+                                    ? 'Lembretes atualizados (${option.label} antes).'
+                                    : 'Reminders updated (${option.label} before).',
+                              ),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(

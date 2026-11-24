@@ -3,6 +3,7 @@ package com.example.syncro
 import android.Manifest
 import android.accounts.Account
 import android.accounts.AccountManager
+import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,11 +12,13 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
+import android.provider.ContactsContract
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -27,7 +30,11 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val SYNC_CHANNEL = "com.example.syncro/google_calendar_sync"
         private const val CALENDAR_SCOPE = "oauth2:https://www.googleapis.com/auth/calendar"
+        private const val CONTACT_PERMISSION_REQ_CODE = 1004
+        private const val PICK_CONTACT_REQ_CODE = 1005
     }
+
+    private var pendingContactResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -61,6 +68,37 @@ class MainActivity : FlutterActivity() {
                         val body = call.argument<String>("body") ?: ""
                         showNativeNotification(id, title, body)
                         result.success(true)
+                    }
+                    "scheduleReminder" -> {
+                        val id = call.argument<Int>("id") ?: 301
+                        val triggerAtMillis =
+                            call.argument<Number>("triggerAtMillis")?.toLong() ?: 0L
+                        val title = call.argument<String>("title") ?: "Syncro Reminder"
+                        val body = call.argument<String>("body") ?: ""
+                        ReminderScheduler.schedule(this, id, triggerAtMillis, title, body)
+                        result.success(true)
+                    }
+                    "cancelReminder" -> {
+                        val id = call.argument<Int>("id") ?: 301
+                        ReminderScheduler.cancel(this, id)
+                        result.success(true)
+                    }
+                    "pickDeviceContact" -> {
+                        pendingContactResult?.success(null)
+                        pendingContactResult = result
+                        if (ContextCompat.checkSelfPermission(
+                                this,
+                                Manifest.permission.READ_CONTACTS
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            launchContactPicker()
+                        } else {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.READ_CONTACTS),
+                                CONTACT_PERMISSION_REQ_CODE
+                            )
+                        }
                     }
                     "acquireAccountToken" -> {
                         val email = call.argument<String>("email")
@@ -258,5 +296,143 @@ class MainActivity : FlutterActivity() {
                 window.attributes = layoutParams
             }
         }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == CONTACT_PERMISSION_REQ_CODE) {
+            if (grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            ) {
+                launchContactPicker()
+            } else {
+                val res = pendingContactResult
+                pendingContactResult = null
+                res?.error("PERMISSION_DENIED", "Contacts permission denied", null)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchContactPicker() {
+        try {
+            val intent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
+            startActivityForResult(intent, PICK_CONTACT_REQ_CODE)
+        } catch (e: Exception) {
+            val res = pendingContactResult
+            pendingContactResult = null
+            res?.error(
+                "PICKER_UNAVAILABLE",
+                e.message ?: "Contact picker unavailable",
+                null
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_CONTACT_REQ_CODE) {
+            val res = pendingContactResult
+            pendingContactResult = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                res?.success(null)
+            } else {
+                res?.success(extractContactDetails(data.data!!))
+            }
+        }
+    }
+
+    private fun extractContactDetails(contactUri: Uri): Map<String, String?> {
+        var contactId: String? = null
+        var displayName: String? = null
+        var mobilePhone: String? = null
+        var fallbackPhone: String? = null
+        var email: String? = null
+
+        try {
+            contentResolver.query(
+                contactUri,
+                arrayOf(
+                    ContactsContract.Contacts._ID,
+                    ContactsContract.Contacts.DISPLAY_NAME
+                ),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idIdx = cursor.getColumnIndex(ContactsContract.Contacts._ID)
+                    val nameIdx =
+                        cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
+                    if (idIdx >= 0) contactId = cursor.getString(idIdx)
+                    if (nameIdx >= 0) displayName = cursor.getString(nameIdx)
+                }
+            }
+
+            val id = contactId
+            if (!id.isNullOrBlank()) {
+                contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(
+                        ContactsContract.CommonDataKinds.Phone.NUMBER,
+                        ContactsContract.CommonDataKinds.Phone.TYPE
+                    ),
+                    "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                    arrayOf(id),
+                    null
+                )?.use { phoneCursor ->
+                    val numIdx = phoneCursor
+                        .getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    val typeIdx = phoneCursor
+                        .getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
+                    while (phoneCursor.moveToNext()) {
+                        val rawNum =
+                            if (numIdx >= 0) phoneCursor.getString(numIdx)?.trim() else null
+                        if (rawNum.isNullOrEmpty()) continue
+                        if (fallbackPhone == null) fallbackPhone = rawNum
+                        val phoneType =
+                            if (typeIdx >= 0) phoneCursor.getInt(typeIdx) else -1
+                        if (phoneType == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE) {
+                            mobilePhone = rawNum
+                            break
+                        }
+                    }
+                }
+
+                contentResolver.query(
+                    ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                    arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS),
+                    "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",
+                    arrayOf(id),
+                    null
+                )?.use { emailCursor ->
+                    val addrIdx = emailCursor
+                        .getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
+                    while (emailCursor.moveToNext()) {
+                        val rawEmail = if (addrIdx >= 0) {
+                            emailCursor.getString(addrIdx)?.trim()
+                        } else {
+                            null
+                        }
+                        if (!rawEmail.isNullOrEmpty()) {
+                            email = rawEmail
+                            break
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        return mapOf(
+            "name" to (displayName?.trim() ?: ""),
+            "phone" to (mobilePhone ?: fallbackPhone),
+            "email" to email
+        )
     }
 }

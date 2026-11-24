@@ -6,6 +6,7 @@ import 'package:syncro/features/scheduling/domain/models/appointment.dart';
 import 'package:syncro/features/scheduling/domain/models/entity.dart';
 import 'package:syncro/features/scheduling/domain/models/event_type.dart';
 import 'package:syncro/features/scheduling/domain/models/external_calendar.dart';
+import 'package:syncro/features/scheduling/domain/models/protocol_enrollment.dart';
 import 'package:syncro/features/scheduling/domain/models/time_range.dart';
 import 'package:syncro/features/scheduling/domain/services/calendar_sync_service.dart';
 
@@ -384,4 +385,224 @@ void main() {
     expect(syncroEvents.length, equals(1));
     expect(syncroEvents.first.title, equals('MCSX - Patient 101 (Visit #2)'));
   });
+
+  test(
+    'deleteEventType cascades to appointments and enrollments and clears entity defaultEventTypeId',
+    () async {
+      final now = DateTime.now();
+      final baseDay = DateTime(now.year, now.month, now.day)
+          .add(const Duration(days: 3));
+      final slotDel = TimeRange(
+        start: baseDay.add(const Duration(hours: 9)),
+        end: baseDay.add(const Duration(hours: 10)),
+      );
+      final slotKeep = TimeRange(
+        start: baseDay.add(const Duration(hours: 11)),
+        end: baseDay.add(const Duration(hours: 12)),
+      );
+
+      await repo.upsertEventType(
+        const EventType(
+          id: 'et_del',
+          name: 'Delete Study',
+          code: 'DELS',
+          minDuration: Duration(minutes: 30),
+          maxDuration: Duration(minutes: 60),
+          calendarMappingId: 'cal_gmail',
+        ),
+      );
+      await repo.upsertEventType(
+        const EventType(
+          id: 'et_keep',
+          name: 'Keep Group',
+          code: 'KEEP',
+          minDuration: Duration(minutes: 30),
+          maxDuration: Duration(minutes: 60),
+          calendarMappingId: 'cal_gmail',
+        ),
+      );
+
+      await repo.upsertEntity(
+        const Entity(
+          id: 'ent_1',
+          name: 'Alice',
+          defaultEventTypeId: 'et_del',
+        ),
+      );
+      await repo.upsertEntity(
+        const Entity(
+          id: 'ent_2',
+          name: 'Bob',
+          defaultEventTypeId: 'et_keep',
+        ),
+      );
+
+      await repo.upsertProtocolEnrollment(
+        ProtocolEnrollment(
+          id: 'enr_del',
+          entityId: 'ent_1',
+          eventTypeId: 'et_del',
+          protocolName: 'DEL Protocol',
+          startDate: baseDay,
+        ),
+      );
+      await repo.upsertProtocolEnrollment(
+        ProtocolEnrollment(
+          id: 'enr_keep',
+          entityId: 'ent_2',
+          eventTypeId: 'et_keep',
+          protocolName: 'KEEP Protocol',
+          startDate: baseDay,
+        ),
+      );
+
+      var aptDel = Appointment(
+        id: 'apt_del',
+        entityId: 'ent_1',
+        eventTypeId: 'et_del',
+        timeRange: slotDel,
+        status: AppointmentStatus.confirmed,
+        protocolEnrollmentId: 'enr_del',
+      );
+      final aptKeep = Appointment(
+        id: 'apt_keep',
+        entityId: 'ent_2',
+        eventTypeId: 'et_keep',
+        timeRange: slotKeep,
+        status: AppointmentStatus.confirmed,
+        protocolEnrollmentId: 'enr_keep',
+      );
+      await repo.upsertAppointment(aptDel);
+      await repo.upsertAppointment(aptKeep);
+
+      aptDel = await syncService.pushAppointmentToCalendar(aptDel);
+      await syncService.pushAppointmentToCalendar(aptKeep);
+      expect(aptDel.externalCalendarEventId, isNotNull);
+
+      await syncService.deleteAppointmentFromCalendar(aptDel);
+      await repo.deleteEventType('et_del');
+
+      expect(await repo.getEventTypeById('et_del'), isNull);
+      expect(await repo.getEventTypeById('et_keep'), isNotNull);
+
+      final remainingAppointments = await repo.getAllAppointments();
+      expect(remainingAppointments.map((a) => a.id).toList(), equals(['apt_keep']));
+
+      final remainingEnrollments = await repo.getAllProtocolEnrollments();
+      expect(remainingEnrollments.map((e) => e.id).toList(), equals(['enr_keep']));
+
+      final updatedEnt1 = await repo.getEntityById('ent_1');
+      final updatedEnt2 = await repo.getEntityById('ent_2');
+      expect(updatedEnt1?.defaultEventTypeId, isNull);
+      expect(updatedEnt2?.defaultEventTypeId, equals('et_keep'));
+
+      final gmailEvents = await calendarClient.retrieveEvents(
+        calendarId: 'cal_gmail',
+        range: TimeRange(
+          start: baseDay,
+          end: baseDay.add(const Duration(days: 1)),
+        ),
+      );
+      expect(gmailEvents.length, equals(1));
+      expect(gmailEvents.first.title, equals('KEEP - Bob'));
+    },
+  );
+
+  test(
+    'deleteEntity cascades to that entity appointments and enrollments while preserving others',
+    () async {
+      final now = DateTime.now();
+      final baseDay = DateTime(now.year, now.month, now.day)
+          .add(const Duration(days: 4));
+      final slotDel = TimeRange(
+        start: baseDay.add(const Duration(hours: 9)),
+        end: baseDay.add(const Duration(hours: 10)),
+      );
+      final slotKeep = TimeRange(
+        start: baseDay.add(const Duration(hours: 11)),
+        end: baseDay.add(const Duration(hours: 12)),
+      );
+
+      await repo.upsertEventType(
+        const EventType(
+          id: 'et_1',
+          name: 'Clinical Trial',
+          code: 'CT1',
+          minDuration: Duration(minutes: 30),
+          maxDuration: Duration(minutes: 60),
+          calendarMappingId: 'cal_gmail',
+        ),
+      );
+      await repo.upsertEntity(
+        const Entity(id: 'ent_del', name: 'Carlos', defaultEventTypeId: 'et_1'),
+      );
+      await repo.upsertEntity(
+        const Entity(id: 'ent_keep', name: 'Diana', defaultEventTypeId: 'et_1'),
+      );
+
+      await repo.upsertProtocolEnrollment(
+        ProtocolEnrollment(
+          id: 'enr_carlos',
+          entityId: 'ent_del',
+          eventTypeId: 'et_1',
+          protocolName: 'CT1 Carlos',
+          startDate: baseDay,
+        ),
+      );
+      await repo.upsertProtocolEnrollment(
+        ProtocolEnrollment(
+          id: 'enr_diana',
+          entityId: 'ent_keep',
+          eventTypeId: 'et_1',
+          protocolName: 'CT1 Diana',
+          startDate: baseDay,
+        ),
+      );
+
+      var aptCarlos = Appointment(
+        id: 'apt_carlos',
+        entityId: 'ent_del',
+        eventTypeId: 'et_1',
+        timeRange: slotDel,
+        status: AppointmentStatus.confirmed,
+        protocolEnrollmentId: 'enr_carlos',
+      );
+      final aptDiana = Appointment(
+        id: 'apt_diana',
+        entityId: 'ent_keep',
+        eventTypeId: 'et_1',
+        timeRange: slotKeep,
+        status: AppointmentStatus.confirmed,
+        protocolEnrollmentId: 'enr_diana',
+      );
+      await repo.upsertAppointment(aptCarlos);
+      await repo.upsertAppointment(aptDiana);
+
+      aptCarlos = await syncService.pushAppointmentToCalendar(aptCarlos);
+      await syncService.pushAppointmentToCalendar(aptDiana);
+      expect(aptCarlos.externalCalendarEventId, isNotNull);
+
+      await syncService.deleteAppointmentFromCalendar(aptCarlos);
+      await repo.deleteEntity('ent_del');
+
+      expect(await repo.getEntityById('ent_del'), isNull);
+      expect(await repo.getEntityById('ent_keep'), isNotNull);
+
+      final remainingAppointments = await repo.getAllAppointments();
+      expect(remainingAppointments.map((a) => a.id).toList(), equals(['apt_diana']));
+
+      final remainingEnrollments = await repo.getAllProtocolEnrollments();
+      expect(remainingEnrollments.map((e) => e.id).toList(), equals(['enr_diana']));
+
+      final gmailEvents = await calendarClient.retrieveEvents(
+        calendarId: 'cal_gmail',
+        range: TimeRange(
+          start: baseDay,
+          end: baseDay.add(const Duration(days: 1)),
+        ),
+      );
+      expect(gmailEvents.length, equals(1));
+      expect(gmailEvents.first.title, equals('CT1 - Diana'));
+    },
+  );
 }
