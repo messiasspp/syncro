@@ -57,7 +57,7 @@ class AppStrings {
   // Navigation Tabs
   String get tabAgenda => isPt ? 'Agenda' : 'Agenda';
   String get tabEventTypes => isPt ? 'Grupos' : 'Groups';
-  String get tabEntities => isPt ? 'Pessoas' : 'Peoples';
+  String get tabEntities => isPt ? 'Pessoas' : 'People';
   String get tabScheduler => isPt ? 'Motor' : 'Scheduler';
   String get tabSettings => isPt ? 'Ajustes' : 'Settings';
 
@@ -95,6 +95,13 @@ class AppStrings {
   String get editAppointmentAction =>
       isPt ? 'Editar e Remarcar' : 'Edit & Reschedule';
   String get syncedBadge => isPt ? 'Sincronizado' : 'Synced';
+  String get syncingBadge => isPt ? 'Sincronizando' : 'Syncing';
+  String conflictsBadge(int count) => isPt
+      ? '$count conflito${count == 1 ? '' : 's'}'
+      : '$count conflict${count == 1 ? '' : 's'}';
+  String get syncErrorBadge => isPt ? 'Sem sync' : 'Offline';
+  String get localCalendarBadge => 'Local';
+  String get connectCalendarBadge => isPt ? 'Conectar' : 'Connect';
   String get editAppointmentTitle =>
       isPt ? 'Detalhes e Remarcação' : 'Appointment Details & Reschedule';
   String get appointmentDateLabel =>
@@ -132,7 +139,7 @@ class AppStrings {
       isPt ? 'Exportar Backup Completo (JSON)' : 'Export Full Backup (JSON)';
   String get exportJsonSubtitle => isPt
       ? 'Protocolos, pessoas, grupos e agendamentos'
-      : 'Protocols, peoples, groups & appointments';
+      : 'Protocols, people, groups & appointments';
   String get exportIcsLabel =>
       isPt ? 'Exportar Calendário Padrão (.ics)' : 'Export Standard Calendar (.ics)';
   String get exportIcsSubtitle => isPt
@@ -199,11 +206,11 @@ class AppStrings {
       ? 'Sub-calendário será criado ao sincronizar'
       : 'Sub-calendar created on next sync';
 
-  // Peoples Screen
+  // People Screen
   String get entitiesHeader => isPt
       ? 'Pessoas, Amigos e Pacientes'
-      : 'Peoples, Friends & Patients';
-  String get newEntityButton => isPt ? 'Nova Pessoa' : 'New People';
+      : 'People, Friends & Patients';
+  String get newEntityButton => isPt ? 'Nova Pessoa' : 'New Person';
   String get customOverridesLabel =>
       isPt ? 'Restrição Personalizada' : 'Availability Override';
   String get defaultScheduleLabel => isPt

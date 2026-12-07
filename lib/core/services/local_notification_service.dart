@@ -15,7 +15,7 @@ class LocalNotificationService {
   static final LocalNotificationService instance = LocalNotificationService._();
 
   static const MethodChannel _channel =
-      MethodChannel('com.example.syncro/google_calendar_sync');
+      MethodChannel('com.messiasspp.syncro/google_calendar_sync');
 
   Future<void> requestPermission() async {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
@@ -71,6 +71,30 @@ class LocalNotificationService {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
     try {
       await _channel.invokeMethod<bool>('cancelReminder', {'id': id});
+    } on MissingPluginException {
+      // Desktop / unit test sandbox
+    } catch (_) {}
+  }
+
+  /// Returns whether Android allows exact-time reminder alarms (always `true`
+  /// on non-Android platforms or below Android 12).
+  Future<bool> canScheduleExactAlarms() async {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      return await _channel.invokeMethod<bool>('canScheduleExactAlarms') ??
+          true;
+    } on MissingPluginException {
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Opens the Android system settings screen to grant Exact Alarm access.
+  Future<void> openExactAlarmSettings() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('openExactAlarmSettings');
     } on MissingPluginException {
       // Desktop / unit test sandbox
     } catch (_) {}

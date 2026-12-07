@@ -444,6 +444,15 @@ class CalendarSyncService {
       );
     }
 
+    // Automatically ensure the default "Syncro" calendar exists when signed in.
+    if (_cloudService != null && _cloudService.isSignedIn) {
+      try {
+        await ensureDefaultSyncroCalendar();
+      } catch (e) {
+        errors.add('Failed to ensure default Syncro calendar: $e');
+      }
+    }
+
     // 1. Ensure dedicated sub-calendars exist for all configured EventTypes
     final eventTypes = await _repository.getAllEventTypes();
     final Map<String, EventType> eventTypesById = {};

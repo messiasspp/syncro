@@ -29,7 +29,7 @@ class DeviceContactService {
   const DeviceContactService();
 
   static const MethodChannel _channel =
-      MethodChannel('com.example.syncro/google_calendar_sync');
+      MethodChannel('com.messiasspp.syncro/google_calendar_sync');
 
   Future<PickedContact?> pickContact() async {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:device_calendar/device_calendar.dart';
@@ -21,6 +22,7 @@ class NativeDeviceCalendarClient implements CalendarClient {
   final DeviceCalendarPlugin _plugin;
   final InMemoryCalendarClient _fallbackClient;
   final GoogleCloudCalendarService? _cloudService;
+  Future<bool>? _inFlightPermissionRequest;
 
   NativeDeviceCalendarClient({
     DeviceCalendarPlugin? plugin,
@@ -45,15 +47,35 @@ class NativeDeviceCalendarClient implements CalendarClient {
       return _fallbackClient.requestPermissions();
     }
 
+    final existing = _inFlightPermissionRequest;
+    if (existing != null) return existing;
+
+    final future = _requestPermissionsInternal().whenComplete(() {
+      _inFlightPermissionRequest = null;
+    });
+    _inFlightPermissionRequest = future;
+    return future;
+  }
+
+  Future<bool> _requestPermissionsInternal() async {
     try {
-      final status = await _plugin.hasPermissions();
+      final status =
+          await _plugin.hasPermissions().timeout(const Duration(seconds: 5));
       if (status.isSuccess && (status.data ?? false)) {
         return true;
       }
-      final requested = await _plugin.requestPermissions();
+      final requested = await _plugin
+          .requestPermissions()
+          .timeout(const Duration(seconds: 10));
       return requested.isSuccess && (requested.data ?? false);
     } on MissingPluginException {
       return _fallbackClient.requestPermissions();
+    } on TimeoutException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -64,10 +86,17 @@ class NativeDeviceCalendarClient implements CalendarClient {
     }
 
     try {
-      final status = await _plugin.hasPermissions();
+      final status =
+          await _plugin.hasPermissions().timeout(const Duration(seconds: 5));
       return status.isSuccess && (status.data ?? false);
     } on MissingPluginException {
       return _fallbackClient.hasPermissions();
+    } on TimeoutException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -79,7 +108,9 @@ class NativeDeviceCalendarClient implements CalendarClient {
       validCalendars.addAll(await _fallbackClient.retrieveCalendars());
     } else {
       try {
-        final result = await _plugin.retrieveCalendars();
+        final result = await _plugin
+            .retrieveCalendars()
+            .timeout(const Duration(seconds: 8));
         final calendars = result.data ?? const <Calendar>[];
         for (final c in calendars) {
           if (c.id == null) continue;
@@ -105,12 +136,18 @@ class NativeDeviceCalendarClient implements CalendarClient {
         }
       } on MissingPluginException {
         validCalendars.addAll(await _fallbackClient.retrieveCalendars());
+      } on TimeoutException {
+        // Keep partial/empty device calendar list instead of hanging.
+      } on PlatformException {
+        // Keep partial/empty device calendar list when permission was denied.
       }
     }
 
     if (_isCloudReady) {
       try {
-        final cloudCals = await _cloudService!.listCloudCalendars();
+        final cloudCals = await _cloudService!
+            .listCloudCalendars()
+            .timeout(const Duration(seconds: 10));
         final existingIds = validCalendars.map((c) => c.id).toSet();
         final existingNames =
             validCalendars.map((c) => c.name.trim().toLowerCase()).toSet();

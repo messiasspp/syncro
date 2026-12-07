@@ -56,6 +56,10 @@ abstract class SchedulingRepository {
 
   // Maintenance
   Future<void> clearAllData();
+
+  // App Preferences
+  Future<Map<String, String>> getAllPreferences();
+  Future<void> setPreference(String key, String? value);
 }
 
 /// Fast, reactive in-memory implementation of [SchedulingRepository] for unit tests
@@ -66,6 +70,7 @@ class InMemorySchedulingRepository implements SchedulingRepository {
   final Map<String, Entity> _entities = {};
   final Map<String, ProtocolEnrollment> _enrollments = {};
   final Map<String, Appointment> _appointments = {};
+  final Map<String, String> _preferences = {};
 
   final StreamController<void> _changeController =
       StreamController<void>.broadcast();
@@ -288,5 +293,18 @@ class InMemorySchedulingRepository implements SchedulingRepository {
     _enrollments.clear();
     _appointments.clear();
     _notify();
+  }
+
+  @override
+  Future<Map<String, String>> getAllPreferences() async =>
+      Map<String, String>.unmodifiable(_preferences);
+
+  @override
+  Future<void> setPreference(String key, String? value) async {
+    if (value == null) {
+      _preferences.remove(key);
+    } else {
+      _preferences[key] = value;
+    }
   }
 }

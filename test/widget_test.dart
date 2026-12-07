@@ -26,7 +26,7 @@ void main() {
     expect(find.text('Syncro'), findsOneWidget);
     expect(find.text('Agenda'), findsWidgets);
     expect(find.text('Groups'), findsOneWidget);
-    expect(find.text('Peoples'), findsOneWidget);
+    expect(find.text('People'), findsOneWidget);
     expect(find.text('Scheduler'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
 
@@ -43,11 +43,11 @@ void main() {
       findsOneWidget,
     );
 
-    // 4. Navigate to Peoples tab
-    await tester.tap(find.text('Peoples'));
+    // 4. Navigate to People tab
+    await tester.tap(find.text('People'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Peoples, Friends & Patients'),
+      find.text('People, Friends & Patients'),
       findsOneWidget,
     );
     expect(find.text('Mendy'), findsWidgets);

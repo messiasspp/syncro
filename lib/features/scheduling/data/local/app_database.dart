@@ -42,6 +42,12 @@ class AppDatabase extends GeneratedDatabase {
               "ALTER TABLE event_types ADD COLUMN code TEXT NOT NULL DEFAULT ''",
             );
           } catch (_) {}
+          await customStatement('''
+            CREATE TABLE IF NOT EXISTS app_preferences (
+              key TEXT PRIMARY KEY NOT NULL,
+              value TEXT NOT NULL
+            )
+          ''');
         },
       );
 
@@ -123,6 +129,13 @@ class AppDatabase extends GeneratedDatabase {
     await customStatement('''
       CREATE INDEX IF NOT EXISTS idx_appointments_protocol
       ON appointments (protocol_enrollment_id, visit_index)
+    ''');
+
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS app_preferences (
+        key TEXT PRIMARY KEY NOT NULL,
+        value TEXT NOT NULL
+      )
     ''');
   }
 
@@ -589,7 +602,34 @@ class AppDatabase extends GeneratedDatabase {
   }
 
   // ===========================================================================
-  // 6. DATABASE MAINTENANCE & RESET
+  // 6. APP PREFERENCES DAO OPERATIONS
+  // ===========================================================================
+
+  Future<Map<String, String>> getAllPreferences() async {
+    final rows = await customSelect('SELECT key, value FROM app_preferences').get();
+    return {
+      for (final row in rows) row.read<String>('key'): row.read<String>('value'),
+    };
+  }
+
+  Future<void> setPreference(String key, String? value) async {
+    if (value == null) {
+      await customStatement('DELETE FROM app_preferences WHERE key = ?', [key]);
+    } else {
+      await customStatement(
+        '''
+        INSERT INTO app_preferences (key, value)
+        VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        ''',
+        [key, value],
+      );
+    }
+    _emitTableChange('app_preferences');
+  }
+
+  // ===========================================================================
+  // 7. DATABASE MAINTENANCE & RESET
   // ===========================================================================
 
   /// Clears all rows across all tables in dependency order.

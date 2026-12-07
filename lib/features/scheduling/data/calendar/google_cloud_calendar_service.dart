@@ -22,7 +22,7 @@ class GoogleCloudCalendarService {
       '10792409478-c798n2sloqf79nvngccp6feko39nccbi.apps.googleusercontent.com';
 
   static const MethodChannel _syncChannel =
-      MethodChannel('com.example.syncro/google_calendar_sync');
+      MethodChannel('com.messiasspp.syncro/google_calendar_sync');
 
   static const List<String> _scopes = [gcal.CalendarApi.calendarScope];
 

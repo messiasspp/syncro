@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -376,8 +379,7 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     onPressed: () async {
                       HapticFeedback.mediumImpact();
-                      final result =
-                          await ref.read(calendarSyncServiceProvider).syncAll();
+                      final result = await runTrackedCalendarSync(ref);
                       ref.invalidate(externalCalendarsFutureProvider);
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -467,6 +469,8 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                   ],
                 ),
+                if (!kIsWeb && Platform.isAndroid)
+                  _AndroidExactAlarmHint(strings: strings),
                 const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
@@ -1403,4 +1407,100 @@ Future<void> _showCustomTemplateDialog(
       ),
     ),
   );
+}
+
+class _AndroidExactAlarmHint extends StatefulWidget {
+  final AppStrings strings;
+
+  const _AndroidExactAlarmHint({required this.strings});
+
+  @override
+  State<_AndroidExactAlarmHint> createState() => _AndroidExactAlarmHintState();
+}
+
+class _AndroidExactAlarmHintState extends State<_AndroidExactAlarmHint>
+    with WidgetsBindingObserver {
+  late Future<bool> _exactAlarmFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _exactAlarmFuture = LocalNotificationService.instance.canScheduleExactAlarms();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      setState(() {
+        _exactAlarmFuture =
+            LocalNotificationService.instance.canScheduleExactAlarms();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _exactAlarmFuture,
+      builder: (context, snapshot) {
+        if (snapshot.data ?? true) return const SizedBox.shrink();
+        final isPt = widget.strings.isPt;
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: SyncroColors.amberSuggested.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: SyncroColors.amberSuggested.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.alarm_on_rounded,
+                  size: 18,
+                  color: SyncroColors.amberSuggested,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    isPt
+                        ? 'Permita alarmes exatos para lembretes no horário exato.'
+                        : 'Enable exact alarms for on-time appointment reminders.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () async {
+                    HapticFeedback.selectionClick();
+                    await LocalNotificationService.instance
+                        .openExactAlarmSettings();
+                  },
+                  child: Text(
+                    isPt ? 'Configurar' : 'Enable',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: SyncroColors.amberSuggested,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

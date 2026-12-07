@@ -153,4 +153,11 @@ class DriftSchedulingRepository implements SchedulingRepository {
 
   @override
   Future<void> clearAllData() => _db.clearAllData();
+
+  @override
+  Future<Map<String, String>> getAllPreferences() => _db.getAllPreferences();
+
+  @override
+  Future<void> setPreference(String key, String? value) =>
+      _db.setPreference(key, value);
 }

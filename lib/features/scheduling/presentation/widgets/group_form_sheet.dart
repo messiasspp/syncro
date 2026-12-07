@@ -161,7 +161,7 @@ class _GroupFormSheetState extends ConsumerState<GroupFormSheet> {
           .read(calendarSyncServiceProvider)
           .ensureDedicatedCalendarForEventType(newEt);
       if (existing != null) {
-        await ref.read(calendarSyncServiceProvider).syncAll();
+        await runTrackedCalendarSync(ref);
       }
       ref.invalidate(externalCalendarsFutureProvider);
       ref.invalidate(externalCalendarEventsProvider);

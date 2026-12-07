@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/calendar/calendar_client.dart';
@@ -63,11 +65,12 @@ final calendarSyncServiceProvider = Provider<CalendarSyncService>((ref) {
   );
 });
 
-/// Provides the list of accessible native/external calendars on the device.
+/// Provides the list of accessible native/external calendars on the device
+/// passively without re-triggering interactive permission dialogs.
 final externalCalendarsFutureProvider =
     FutureProvider<List<ExternalCalendar>>((ref) async {
   final client = ref.watch(calendarClientProvider);
-  final granted = await client.requestPermissions();
+  final granted = await client.hasPermissions();
   if (!granted) return const [];
   return client.retrieveCalendars();
 });
@@ -234,3 +237,109 @@ final externalCalendarEventsProvider =
 final reminderLeadMinutesProvider = StateProvider<int>((ref) {
   return 30;
 });
+
+/// Tracks whether a calendar sync operation is currently executing.
+final calendarSyncInProgressProvider = StateProvider<bool>((ref) => false);
+
+/// Stores the latest error message if a calendar sync failed.
+final calendarLastSyncErrorProvider = StateProvider<String?>((ref) => null);
+
+/// High-level state categories for the top AppBar live sync badge.
+enum SyncBadgeKind {
+  syncing,
+  conflicts,
+  error,
+  cloudSynced,
+  localConnected,
+  disconnected,
+}
+
+/// Immutable snapshot driving the top AppBar live sync status pill.
+class SyncBadgeState {
+  final SyncBadgeKind kind;
+  final int conflictCount;
+  final String? detail;
+
+  const SyncBadgeState({
+    required this.kind,
+    this.conflictCount = 0,
+    this.detail,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SyncBadgeState &&
+          kind == other.kind &&
+          conflictCount == other.conflictCount &&
+          detail == other.detail;
+
+  @override
+  int get hashCode => Object.hash(kind, conflictCount, detail);
+}
+
+/// Computes the live sync status badge from sync progress, detected conflicts,
+/// sync errors, Google Cloud sign-in, and connected local/external calendars.
+final syncBadgeStateProvider = Provider<SyncBadgeState>((ref) {
+  final isSyncing = ref.watch(calendarSyncInProgressProvider);
+  final calendarsAsync = ref.watch(externalCalendarsFutureProvider);
+  if (isSyncing) {
+    return const SyncBadgeState(kind: SyncBadgeKind.syncing);
+  }
+
+  final conflicts =
+      ref.watch(calendarConflictsProvider).valueOrNull ?? const {};
+  if (conflicts.isNotEmpty) {
+    return SyncBadgeState(
+      kind: SyncBadgeKind.conflicts,
+      conflictCount: conflicts.length,
+    );
+  }
+
+  final lastError = ref.watch(calendarLastSyncErrorProvider);
+  if (lastError != null || calendarsAsync.hasError) {
+    return SyncBadgeState(
+      kind: SyncBadgeKind.error,
+      detail: lastError ?? calendarsAsync.error?.toString(),
+    );
+  }
+
+  final cloudEmail = ref.watch(googleCloudConnectedEmailProvider);
+  if (cloudEmail != null && cloudEmail.trim().isNotEmpty) {
+    return SyncBadgeState(
+      kind: SyncBadgeKind.cloudSynced,
+      detail: cloudEmail,
+    );
+  }
+
+  final activePrimary = ref.watch(activePrimaryCalendarProvider);
+  if (activePrimary != null) {
+    return SyncBadgeState(
+      kind: SyncBadgeKind.localConnected,
+      detail: activePrimary.name,
+    );
+  }
+
+  return const SyncBadgeState(kind: SyncBadgeKind.disconnected);
+});
+
+/// Runs [CalendarSyncService.syncAll] while updating
+/// [calendarSyncInProgressProvider] and [calendarLastSyncErrorProvider].
+Future<CalendarSyncResult> runTrackedCalendarSync(WidgetRef ref) async {
+  if (ref.read(calendarSyncInProgressProvider)) {
+    return const CalendarSyncResult();
+  }
+  ref.read(calendarSyncInProgressProvider.notifier).state = true;
+  ref.read(calendarLastSyncErrorProvider.notifier).state = null;
+  try {
+    return await ref
+        .read(calendarSyncServiceProvider)
+        .syncAll()
+        .timeout(const Duration(seconds: 25));
+  } catch (e) {
+    ref.read(calendarLastSyncErrorProvider.notifier).state = e.toString();
+    rethrow;
+  } finally {
+    ref.read(calendarSyncInProgressProvider.notifier).state = false;
+  }
+}

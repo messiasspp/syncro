@@ -1,0 +1,8 @@
+# Copy this file to android/key.properties (never commit android/key.properties or *.jks/*.keystore).
+# Generate a keystore with:
+#   keytool -genkey -v -keystore android/app/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+# Paths in storeFile are resolved relative to the android/ directory (e.g. app/upload-keystore.jks).
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=upload
+storeFile=app/upload-keystore.jks

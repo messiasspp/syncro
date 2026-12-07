@@ -37,6 +37,9 @@ migrate_working_dir/
 **/android/gradlew
 **/android/gradlew.bat
 **/android/local.properties
+**/android/key.properties
+*.jks
+*.keystore
 **/android/**/GeneratedPluginRegistrant.java
 
 # iOS/macOS related

@@ -1,12 +1,13 @@
+import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/syncro_theme.dart';
-import '../../domain/models/event_type.dart';
 import '../../domain/models/external_calendar.dart';
 import '../providers/scheduling_providers.dart';
 import 'calendar_cleanup_sheet.dart';
@@ -70,7 +71,9 @@ class CalendarConnectSheet extends ConsumerWidget {
                   ),
                 ),
               ),
-              child: ListView(
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListView(
                 controller: scrollController,
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                 children: [
@@ -174,11 +177,10 @@ class CalendarConnectSheet extends ConsumerWidget {
                     },
                   ),
                   const SizedBox(height: 12),
-                  _GoogleCloudApiCard(
+                  _CalendarAccountCard(
                     cloudEmail: cloudEmail,
                     preferredEmail:
                         activePrimary?.accountName ?? activePrimary?.name,
-                    eventTypes: eventTypes,
                     strings: strings,
                   ),
                   const SizedBox(height: 16),
@@ -228,8 +230,10 @@ class CalendarConnectSheet extends ConsumerWidget {
                             width: activePrimary?.id == cal.id ? 1.5 : 1.0,
                           ),
                         ),
-                        child: ListTile(
-                          dense: true,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: ListTile(
+                            dense: true,
                           leading: Icon(
                             activePrimary?.id == cal.id
                                 ? Icons.check_circle_rounded
@@ -279,6 +283,7 @@ class CalendarConnectSheet extends ConsumerWidget {
                                     );
                                   }
                                 },
+                          ),
                         ),
                       ),
                   const Divider(height: 24),
@@ -286,8 +291,8 @@ class CalendarConnectSheet extends ConsumerWidget {
                     icon: const Icon(Icons.sync_rounded),
                     label: Text(
                       strings.isPt
-                          ? 'Sincronizar Tudo com Google Calendar Agora'
-                          : 'Sync All with Google Calendar Now',
+                          ? 'Sincronizar Calendários Agora'
+                          : 'Sync Calendars Now',
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                     style: FilledButton.styleFrom(
@@ -309,8 +314,7 @@ class CalendarConnectSheet extends ConsumerWidget {
                           }
                         }
                       }
-                      final result =
-                          await ref.read(calendarSyncServiceProvider).syncAll();
+                      final result = await runTrackedCalendarSync(ref);
                       ref.invalidate(externalCalendarsFutureProvider);
                       ref.invalidate(externalCalendarEventsProvider);
                       ref.invalidate(calendarConflictsProvider);
@@ -407,6 +411,7 @@ class CalendarConnectSheet extends ConsumerWidget {
                     },
                   ),
                 ],
+                ),
               ),
             ),
           ),
@@ -416,183 +421,124 @@ class CalendarConnectSheet extends ConsumerWidget {
   }
 }
 
-class _GoogleCloudApiCard extends ConsumerWidget {
+class _CalendarAccountCard extends ConsumerStatefulWidget {
   final String? cloudEmail;
   final String? preferredEmail;
-  final List<EventType> eventTypes;
   final AppStrings strings;
 
-  const _GoogleCloudApiCard({
+  const _CalendarAccountCard({
     required this.cloudEmail,
     required this.preferredEmail,
-    required this.eventTypes,
     required this.strings,
   });
 
-  static const _packageName = 'com.example.syncro';
-  static const _debugSha1 =
-      'F4:24:37:7F:49:44:6B:BF:24:1C:37:82:BE:79:0C:42:7F:AF:AA:0A';
+  @override
+  ConsumerState<_CalendarAccountCard> createState() =>
+      _CalendarAccountCardState();
+}
 
-  Future<void> _provisionGroupCalendars(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
+class _CalendarAccountCardState extends ConsumerState<_CalendarAccountCard> {
+  bool _isBusy = false;
+
+  Future<void> _autoProvisionAndSync() async {
+    final strings = widget.strings;
     final syncService = ref.read(calendarSyncServiceProvider);
     final defaultId = await syncService.ensureDefaultSyncroCalendar();
     if (defaultId != null) {
       ref.read(selectedPrimaryCalendarIdProvider.notifier).state = defaultId;
     }
-    int provisioned = 0;
-    for (final et in eventTypes) {
-      await syncService.ensureDedicatedCalendarForEventType(et);
-      provisioned++;
-    }
+    await runTrackedCalendarSync(ref);
     ref.invalidate(externalCalendarsFutureProvider);
     ref.invalidate(externalCalendarEventsProvider);
     ref.invalidate(eventTypesStreamProvider);
-    if (context.mounted) {
+    ref.invalidate(calendarConflictsProvider);
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             strings.isPt
-                ? 'Calendário padrão "Syncro" ativo e $provisioned grupo(s) sincronizado(s)!'
-                : 'Default "Syncro" calendar active & synced $provisioned group(s)!',
+                ? 'Conta conectada! Calendário "Syncro" sincronizado automaticamente.'
+                : 'Account connected! "Syncro" calendar synced automatically.',
           ),
         ),
       );
     }
   }
 
-  Future<void> _showOAuthSetupDialog(
-    BuildContext context,
-    WidgetRef ref, {
-    String? errorDetail,
-  }) async {
-    final tokenCtrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: Row(
-          children: [
-            const Icon(
-              Icons.cloud_done_rounded,
-              color: SyncroColors.electricIndigo,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                strings.isPt
-                    ? 'Configuração OAuth / Token Google Cloud'
-                    : 'Google Cloud OAuth / Token Setup',
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (errorDetail != null) ...[
-                Text(
-                  errorDetail,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: SyncroColors.coralAlert,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              Text(
-                strings.isPt
-                    ? 'Para usar o login automático sem token manual, adicione este ID Android no Google Cloud Console:'
-                    : 'For 1-tap Google Sign-In, register this Android OAuth client in Google Cloud Console:',
-                style: const TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.copy_rounded, size: 15),
-                label: const Text(
-                  'Pkg: $_packageName',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-                onPressed: () {
-                  Clipboard.setData(const ClipboardData(text: _packageName));
-                },
-              ),
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.fingerprint_rounded, size: 15),
-                label: Text(
-                  'SHA-1: ${_debugSha1.substring(0, 17)}...',
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-                onPressed: () {
-                  Clipboard.setData(const ClipboardData(text: _debugSha1));
-                },
-              ),
-              const Divider(height: 20),
-              Text(
-                strings.isPt
-                    ? 'Ou cole um Access Token OAuth2 diretamente (escopo calendar):'
-                    : 'Or paste an OAuth2 Access Token directly (calendar scope):',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: tokenCtrl,
-                decoration: InputDecoration(
-                  hintText: 'ya29....',
-                  labelText: 'Access Token',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(strings.cancelAction),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final token = tokenCtrl.text.trim();
-              if (token.isEmpty) return;
-              final cloudSvc = ref.read(googleCloudCalendarServiceProvider);
-              cloudSvc.setManualAccessToken(
-                token,
-                email: preferredEmail,
-              );
-              ref.read(googleCloudConnectedEmailProvider.notifier).state =
-                  cloudSvc.signedInEmail;
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              if (context.mounted) {
-                await _provisionGroupCalendars(context, ref);
-              }
-            },
-            child: Text(
-              strings.isPt ? 'Ativar & Criar Calendários' : 'Activate & Sync',
+  Future<void> _signInWithGoogle() async {
+    if (_isBusy) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _isBusy = true);
+    try {
+      final cloudSvc = ref.read(googleCloudCalendarServiceProvider);
+      final email = await cloudSvc.signInInteractive(
+        preferredEmail: widget.preferredEmail,
+      );
+      if (email != null) {
+        ref.read(googleCloudConnectedEmailProvider.notifier).state = email;
+        await _autoProvisionAndSync();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              widget.strings.isPt
+                  ? 'Não foi possível entrar com o Google. Tente novamente.'
+                  : 'Could not sign in with Google. Please try again.',
             ),
           ),
-        ],
-      ),
-    );
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _connectAppleCalendar() async {
+    if (_isBusy) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _isBusy = true);
+    try {
+      final granted = await ref.read(calendarClientProvider).requestPermissions();
+      if (!granted) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                widget.strings.isPt
+                    ? 'Permissão do Apple Calendar negada nos Ajustes.'
+                    : 'Apple Calendar permission was denied in Settings.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      await runTrackedCalendarSync(ref);
+      ref.invalidate(externalCalendarsFutureProvider);
+      ref.invalidate(externalCalendarEventsProvider);
+      ref.invalidate(calendarConflictsProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              widget.strings.isPt
+                  ? 'Apple Calendar conectado e sincronizado!'
+                  : 'Apple Calendar connected and synced!',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final strings = widget.strings;
+    final cloudEmail = widget.cloudEmail;
     final isConnected = cloudEmail != null;
 
     return Container(
@@ -618,7 +564,7 @@ class _GoogleCloudApiCard extends ConsumerWidget {
               Icon(
                 isConnected
                     ? Icons.cloud_done_rounded
-                    : Icons.cloud_upload_rounded,
+                    : Icons.account_circle_outlined,
                 color: isConnected
                     ? SyncroColors.clinicalEmerald
                     : SyncroColors.electricIndigo,
@@ -628,118 +574,115 @@ class _GoogleCloudApiCard extends ConsumerWidget {
               Expanded(
                 child: Text(
                   isConnected
-                      ? (strings.isPt
-                          ? 'Google Cloud API Ativa ($cloudEmail)'
-                          : 'Google Cloud API Active ($cloudEmail)')
+                      ? 'Google Calendar'
                       : (strings.isPt
-                          ? 'Google Cloud API (Calendário Padrão "Syncro")'
-                          : 'Google Cloud API (Default "Syncro" Calendar)'),
+                          ? 'Conectar Conta de Calendário'
+                          : 'Connect Calendar Account'),
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
+              if (isConnected)
+                OutlinedButton(
+                  onPressed: _isBusy
+                      ? null
+                      : () async {
+                          await ref
+                              .read(googleCloudCalendarServiceProvider)
+                              .signOut();
+                          ref
+                              .read(googleCloudConnectedEmailProvider.notifier)
+                              .state = null;
+                          ref.invalidate(externalCalendarsFutureProvider);
+                        },
+                  child: Text(strings.isPt ? 'Sair' : 'Sign out'),
+                ),
             ],
           ),
           const SizedBox(height: 6),
+          if (isConnected) ...[
+            Text(
+              cloudEmail,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: SyncroColors.clinicalEmerald,
+              ),
+            ),
+            const SizedBox(height: 3),
+          ],
           Text(
             isConnected
                 ? (strings.isPt
-                    ? 'Calendário padrão "Syncro" ativo na nuvem. Novos Grupos usam ele automaticamente (ou escolha outro em Rotear Conta).'
-                    : 'Default "Syncro" cloud calendar is active. New Groups use it automatically (or choose any calendar in Route Account).')
+                    ? 'Sincronização automática ativa no calendário "Syncro".'
+                    : 'Auto-syncing with your "Syncro" calendar.')
                 : (strings.isPt
-                    ? 'Conecte para criar automaticamente o calendário padrão "Syncro" direto na sua conta Google (Celular e Web).'
-                    : 'Connect to automatically create the default "Syncro" calendar in your Google account across Mobile & Web.'),
+                    ? 'Entre para criar e sincronizar automaticamente o calendário "Syncro" na sua conta.'
+                    : 'Sign in to automatically create and sync your "Syncro" calendar.'),
             style: TextStyle(
               fontSize: 11.5,
               color: Theme.of(context).textTheme.bodySmall?.color,
             ),
           ),
-          const SizedBox(height: 10),
-          if (isConnected)
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    icon: const Icon(Icons.create_new_folder_rounded, size: 16),
-                    label: Text(
-                      strings.isPt
-                          ? 'Garantir Calendário Padrão "Syncro"'
-                          : 'Ensure Default "Syncro" Calendar',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    onPressed: () => _provisionGroupCalendars(context, ref),
+          if (!isConnected) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: _isBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.login_rounded, size: 17),
+                label: Text(
+                  strings.isPt ? 'Entrar com Google' : 'Sign in with Google',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(width: 8),
-                OutlinedButton(
-                  onPressed: () async {
-                    await ref.read(googleCloudCalendarServiceProvider).signOut();
-                    ref.read(googleCloudConnectedEmailProvider.notifier).state =
-                        null;
-                    ref.invalidate(externalCalendarsFutureProvider);
-                  },
-                  child: Text(strings.isPt ? 'Sair' : 'Sign out'),
-                ),
-              ],
-            )
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    icon: const Icon(Icons.login_rounded, size: 17),
-                    label: Text(
-                      strings.isPt
-                          ? 'Conectar Google Cloud API'
-                          : 'Connect Google Cloud API',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    onPressed: () async {
-                      HapticFeedback.mediumImpact();
-                      final cloudSvc =
-                          ref.read(googleCloudCalendarServiceProvider);
-                      try {
-                        final email = await cloudSvc.signInInteractive(
-                          preferredEmail: preferredEmail,
-                        );
-                        if (email != null) {
-                          ref
-                              .read(googleCloudConnectedEmailProvider.notifier)
-                              .state = email;
-                          if (context.mounted) {
-                            await _provisionGroupCalendars(context, ref);
-                          }
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          await _showOAuthSetupDialog(
-                            context,
-                            ref,
-                            errorDetail: e.toString(),
-                          );
-                        }
-                      }
-                    },
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                const SizedBox(width: 8),
-                OutlinedButton(
-                  onPressed: () => _showOAuthSetupDialog(context, ref),
-                  child: Text(
-                    strings.isPt ? 'Token / OAuth' : 'Token / OAuth',
-                    style: const TextStyle(fontSize: 11.5),
-                  ),
-                ),
-              ],
+                onPressed: _isBusy ? null : _signInWithGoogle,
+              ),
             ),
+            if (!kIsWeb && Platform.isIOS) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.apple_rounded, size: 18),
+                  label: Text(
+                    strings.isPt
+                        ? 'Conectar Apple Calendar'
+                        : 'Connect Apple Calendar',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: _isBusy ? null : _connectAppleCalendar,
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     );

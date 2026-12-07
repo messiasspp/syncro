@@ -224,7 +224,7 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
                 Text(
                   strings.isPt
                       ? 'Mais Pessoas (Reunião em Grupo)'
-                      : 'Additional Peoples (Group Meeting)',
+                      : 'Additional People (Group Meeting)',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),

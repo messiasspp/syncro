@@ -11,7 +11,10 @@ import 'core/services/local_notification_service.dart';
 import 'core/theme/syncro_theme.dart';
 import 'core/widgets/glass_container.dart';
 import 'core/widgets/windowed_pager.dart';
+import 'features/scheduling/domain/models/conflict_report.dart';
+import 'features/scheduling/domain/models/entity.dart';
 import 'features/scheduling/domain/models/event_type.dart';
+import 'features/scheduling/presentation/providers/preferences_persistence.dart';
 import 'features/scheduling/presentation/providers/scheduling_providers.dart';
 import 'features/scheduling/presentation/screens/agenda_screen.dart';
 import 'features/scheduling/presentation/screens/entities_screen.dart';
@@ -19,6 +22,7 @@ import 'features/scheduling/presentation/screens/event_types_screen.dart';
 import 'features/scheduling/presentation/screens/scheduler_screen.dart';
 import 'features/scheduling/presentation/screens/settings_screen.dart';
 import 'features/scheduling/presentation/widgets/calendar_connect_sheet.dart';
+import 'features/scheduling/presentation/widgets/conflict_resolution_sheet.dart';
 import 'features/scheduling/presentation/widgets/quick_create_event_sheet.dart';
 
 void main() {
@@ -37,6 +41,7 @@ class SyncroApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(preferencesHydrationProvider);
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp(
@@ -78,21 +83,32 @@ class _SyncroHomeScreenState extends ConsumerState<SyncroHomeScreen>
         if (!mounted) return;
         await LocalNotificationService.instance.requestPermission();
         if (!mounted) return;
+        await ref.read(calendarClientProvider).requestPermissions();
+        ref.invalidate(externalCalendarsFutureProvider);
+        if (!mounted) return;
         final cloudSvc = ref.read(googleCloudCalendarServiceProvider);
         final restored = await cloudSvc.tryRestoreSilentSignIn();
         if (restored && mounted) {
           ref.read(googleCloudConnectedEmailProvider.notifier).state =
               cloudSvc.signedInEmail;
-          await ref
-              .read(calendarSyncServiceProvider)
-              .ensureDefaultSyncroCalendar();
+          try {
+            await ref
+                .read(calendarSyncServiceProvider)
+                .ensureDefaultSyncroCalendar();
+          } catch (_) {}
         }
         if (!mounted) return;
-        await ref.read(externalCalendarsFutureProvider.future);
-        await ref.read(calendarSyncServiceProvider).syncAll();
+        try {
+          await ref.read(externalCalendarsFutureProvider.future);
+        } catch (_) {}
+        try {
+          await runTrackedCalendarSync(ref);
+        } catch (_) {}
         ref.invalidate(externalCalendarsFutureProvider);
         ref.invalidate(externalCalendarEventsProvider);
         ref.invalidate(calendarConflictsProvider);
+        if (!mounted) return;
+        await ref.read(preferencesHydrationProvider.future);
         if (!mounted) return;
         try {
           final leadMinutes = ref.read(reminderLeadMinutesProvider);
@@ -176,6 +192,7 @@ class _SyncroHomeScreenState extends ConsumerState<SyncroHomeScreen>
     final strings = ref.watch(appStringsProvider);
     final selectedIndex = ref.watch(selectedTabIndexProvider);
     final isActionDocked = ref.watch(isActionDockedProvider);
+    final syncBadge = ref.watch(syncBadgeStateProvider);
     final eventTypes =
         ref.watch(eventTypesStreamProvider).valueOrNull ?? const <EventType>[];
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -306,40 +323,40 @@ class _SyncroHomeScreenState extends ConsumerState<SyncroHomeScreen>
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
-            child: AnimatedScaleTap(
-              onTap: () => CalendarConnectSheet.show(context),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: SyncroColors.clinicalEmerald.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: SyncroColors.clinicalEmerald.withValues(alpha: 0.40),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.cloud_done_rounded,
-                      size: 15,
-                      color: SyncroColors.clinicalEmerald,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      strings.syncedBadge,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: SyncroColors.clinicalEmerald,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            child: _LiveSyncBadge(
+              badge: syncBadge,
+              strings: strings,
+              onTap: () {
+                if (syncBadge.kind == SyncBadgeKind.conflicts) {
+                  final conflicts = ref
+                          .read(calendarConflictsProvider)
+                          .valueOrNull ??
+                      const <String, ConflictReport>{};
+                  if (conflicts.isNotEmpty) {
+                    final firstConflict = conflicts.values.first;
+                    final entities = ref
+                            .read(entitiesStreamProvider)
+                            .valueOrNull ??
+                        const <Entity>[];
+                    final entity = entities
+                        .where((e) => e.id == firstConflict.appointment.entityId)
+                        .firstOrNull;
+                    final eventType = eventTypes
+                        .where((et) =>
+                            et.id == firstConflict.appointment.eventTypeId)
+                        .firstOrNull;
+                    ConflictResolutionSheet.show(
+                      context,
+                      conflict: firstConflict,
+                      entity: entity,
+                      eventType: eventType,
+                      strings: strings,
+                    );
+                    return;
+                  }
+                }
+                CalendarConnectSheet.show(context);
+              },
             ),
           ),
         ],
@@ -411,6 +428,91 @@ class _SyncroHomeScreenState extends ConsumerState<SyncroHomeScreen>
             label: strings.tabSettings,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LiveSyncBadge extends StatelessWidget {
+  final SyncBadgeState badge;
+  final AppStrings strings;
+  final VoidCallback onTap;
+
+  const _LiveSyncBadge({
+    required this.badge,
+    required this.strings,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color color, IconData icon, String label) = switch (badge.kind) {
+      SyncBadgeKind.syncing => (
+          SyncroColors.electricIndigo,
+          Icons.sync_rounded,
+          strings.syncingBadge,
+        ),
+      SyncBadgeKind.conflicts => (
+          SyncroColors.coralAlert,
+          Icons.warning_amber_rounded,
+          strings.conflictsBadge(badge.conflictCount),
+        ),
+      SyncBadgeKind.error => (
+          SyncroColors.amberSuggested,
+          Icons.cloud_off_rounded,
+          strings.syncErrorBadge,
+        ),
+      SyncBadgeKind.cloudSynced => (
+          SyncroColors.clinicalEmerald,
+          Icons.cloud_done_rounded,
+          strings.syncedBadge,
+        ),
+      SyncBadgeKind.localConnected => (
+          SyncroColors.clinicalEmerald,
+          Icons.event_available_rounded,
+          strings.localCalendarBadge,
+        ),
+      SyncBadgeKind.disconnected => (
+          SyncroColors.amberSuggested,
+          Icons.cloud_queue_rounded,
+          strings.connectCalendarBadge,
+        ),
+    };
+
+    return AnimatedScaleTap(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withValues(alpha: 0.40)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (badge.kind == SyncBadgeKind.syncing)
+              SizedBox(
+                width: 13,
+                height: 13,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(color),
+                ),
+              )
+            else
+              Icon(icon, size: 15, color: color),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,4 +1,4 @@
-package com.example.syncro
+package com.messiasspp.syncro
 
 import android.Manifest
 import android.accounts.Account
@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.ContactsContract
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -28,13 +29,15 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val SYNC_CHANNEL = "com.example.syncro/google_calendar_sync"
+        private const val SYNC_CHANNEL = "com.messiasspp.syncro/google_calendar_sync"
         private const val CALENDAR_SCOPE = "oauth2:https://www.googleapis.com/auth/calendar"
+        private const val NOTIFICATION_PERMISSION_REQ_CODE = 1002
         private const val CONTACT_PERMISSION_REQ_CODE = 1004
         private const val PICK_CONTACT_REQ_CODE = 1005
     }
 
     private var pendingContactResult: MethodChannel.Result? = null
+    private var pendingNotificationResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -47,20 +50,22 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "requestNotificationPermission" -> {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            if (ContextCompat.checkSelfPermission(
-                                    this,
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                ) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                ActivityCompat.requestPermissions(
-                                    this,
-                                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                    1002
-                                )
-                            }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                this,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            pendingNotificationResult?.success(false)
+                            pendingNotificationResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                NOTIFICATION_PERMISSION_REQ_CODE
+                            )
+                        } else {
+                            result.success(true)
                         }
-                        result.success(true)
                     }
                     "showLocalNotification" -> {
                         val id = call.argument<Int>("id") ?: 101
@@ -81,6 +86,22 @@ class MainActivity : FlutterActivity() {
                     "cancelReminder" -> {
                         val id = call.argument<Int>("id") ?: 301
                         ReminderScheduler.cancel(this, id)
+                        result.success(true)
+                    }
+                    "canScheduleExactAlarms" -> {
+                        result.success(ReminderScheduler.canScheduleExactAlarms(this))
+                    }
+                    "openExactAlarmSettings" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            try {
+                                val intent = Intent(
+                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                    Uri.parse("package:$packageName")
+                                )
+                                startActivity(intent)
+                            } catch (_: Exception) {
+                            }
+                        }
                         result.success(true)
                     }
                     "pickDeviceContact" -> {
@@ -304,7 +325,13 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == CONTACT_PERMISSION_REQ_CODE) {
+        if (requestCode == NOTIFICATION_PERMISSION_REQ_CODE) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val res = pendingNotificationResult
+            pendingNotificationResult = null
+            res?.success(granted)
+        } else if (requestCode == CONTACT_PERMISSION_REQ_CODE) {
             if (grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
             ) {

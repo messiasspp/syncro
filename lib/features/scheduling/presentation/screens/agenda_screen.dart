@@ -37,6 +37,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
   AgendaViewMode _viewMode = AgendaViewMode.timeline;
   DateTime _focusedDate = DateTime(2026, 10, 19);
   String? _selectedEventTypeId;
+  AppointmentStatus? _selectedStatusFilter;
   DateTime? _selectedDateFilter;
   bool _userHasManuallyPaged = false;
   DateTime? _lastAutoPageTime;
@@ -141,9 +142,15 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
       ...externalAsAppointments,
     ]..sort((a, b) => a.timeRange.compareTo(b.timeRange));
 
-    final filteredByType = _selectedEventTypeId == null
+    final filteredByStatus = _selectedStatusFilter == null
         ? allAppointments
         : allAppointments
+            .where((a) => a.status == _selectedStatusFilter)
+            .toList();
+
+    final filteredByType = _selectedEventTypeId == null
+        ? filteredByStatus
+        : filteredByStatus
             .where((a) => a.eventTypeId == _selectedEventTypeId)
             .toList();
 
@@ -410,7 +417,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                     ),
                   ],
 
-                  // 1. Bento Summary Metric Row
+                  // 1. Bento Summary Metric Row (interactive status filters)
                 Row(
                   children: [
                     Expanded(
@@ -422,6 +429,14 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                             : allAppointments.length,
                         icon: Icons.calendar_month_rounded,
                         accentColor: SyncroColors.electricIndigo,
+                        isSelected: _selectedStatusFilter == null,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _applyFilter(() {
+                            _selectedStatusFilter = null;
+                            _selectedDateFilter = null;
+                          });
+                        },
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -434,6 +449,18 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                             : allAppointments.length,
                         icon: Icons.verified_rounded,
                         accentColor: SyncroColors.clinicalEmerald,
+                        isSelected:
+                            _selectedStatusFilter == AppointmentStatus.confirmed,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _applyFilter(() {
+                            _selectedStatusFilter = _selectedStatusFilter ==
+                                    AppointmentStatus.confirmed
+                                ? null
+                                : AppointmentStatus.confirmed;
+                            _selectedDateFilter = null;
+                          });
+                        },
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -446,6 +473,18 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                             : allAppointments.length,
                         icon: Icons.auto_awesome_rounded,
                         accentColor: SyncroColors.amberSuggested,
+                        isSelected:
+                            _selectedStatusFilter == AppointmentStatus.suggested,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _applyFilter(() {
+                            _selectedStatusFilter = _selectedStatusFilter ==
+                                    AppointmentStatus.suggested
+                                ? null
+                                : AppointmentStatus.suggested;
+                            _selectedDateFilter = null;
+                          });
+                        },
                       ),
                     ),
                   ],
@@ -779,13 +818,16 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                     ),
-                    if (_selectedDateFilter != null) ...[
+                    if (_selectedDateFilter != null ||
+                        _selectedStatusFilter != null) ...[
                       const SizedBox(height: 14),
                       FilledButton.tonalIcon(
                         icon: const Icon(Icons.refresh_rounded, size: 16),
                         label: Text(strings.clearFilter),
-                        onPressed: () =>
-                            _applyFilter(() => _selectedDateFilter = null),
+                        onPressed: () => _applyFilter(() {
+                          _selectedDateFilter = null;
+                          _selectedStatusFilter = null;
+                        }),
                       ),
                     ],
                   ],
@@ -959,6 +1001,8 @@ class _BentoStatCard extends StatelessWidget {
   final int total;
   final IconData icon;
   final Color accentColor;
+  final bool isSelected;
+  final VoidCallback onTap;
 
   const _BentoStatCard({
     required this.label,
@@ -966,16 +1010,43 @@ class _BentoStatCard extends StatelessWidget {
     required this.total,
     required this.icon,
     required this.accentColor,
+    required this.isSelected,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final ratio = (count / total).clamp(0.0, 1.0);
-    return GlassContainer(
-      borderRadius: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      borderColor: accentColor.withValues(alpha: 0.28),
-      child: Column(
+    final selectedTint = Color.alphaBlend(
+      accentColor.withValues(alpha: isDark ? 0.24 : 0.14),
+      isDark ? SyncroColors.darkSurface : SyncroColors.lightSurface,
+    );
+
+    return AnimatedScaleTap(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: accentColor.withValues(alpha: isDark ? 0.28 : 0.18),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : const [],
+        ),
+        child: GlassContainer(
+          borderRadius: 18,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          tintColor: isSelected ? selectedTint : null,
+          borderColor: isSelected
+              ? accentColor.withValues(alpha: 0.90)
+              : accentColor.withValues(alpha: 0.24),
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -1026,6 +1097,8 @@ class _BentoStatCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }
@@ -1152,6 +1225,8 @@ class _DateRibbonChip extends StatelessWidget {
           children: [
             Text(
               topText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 9.5,
                 fontWeight: FontWeight.w700,
@@ -1161,12 +1236,16 @@ class _DateRibbonChip extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 1),
-            Text(
-              middleText,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w900,
-                color: isSelected ? Colors.white : null,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                middleText,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  color: isSelected ? Colors.white : null,
+                ),
               ),
             ),
             const SizedBox(height: 2),

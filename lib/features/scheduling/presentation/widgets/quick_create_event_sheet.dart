@@ -16,7 +16,7 @@ import '../providers/scheduling_providers.dart';
 import 'confirmation_sheet.dart';
 
 /// Fast manual Quick-Create Event bottom sheet triggered from Agenda `+` FAB.
-/// Lets the user choose a Group, Primary + Additional Peoples, Date, Start Time,
+/// Lets the user choose a Group, Primary + Additional People, Date, Start Time,
 /// and Duration, checks live calendar conflicts, and saves + syncs immediately.
 class QuickCreateEventSheet extends ConsumerStatefulWidget {
   final VoidCallback onOpenSmartScheduler;
@@ -459,7 +459,7 @@ class _QuickCreateEventSheetState
                       Text(
                         strings.isPt
                             ? 'Pessoas adicionais (opcional)'
-                            : 'Additional Peoples (optional)',
+                            : 'Additional People (optional)',
                         style: Theme.of(context).textTheme.labelMedium?.copyWith(
                               fontWeight: FontWeight.w700,
                               color: Theme.of(context)
