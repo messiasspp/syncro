@@ -255,6 +255,9 @@ class CalendarSyncService {
         : '';
     final title = '${eventType.effectiveCode} - $participantName$visitSuffix';
 
+    final cleanLocation = appointment.location?.trim();
+    final cleanNotes = appointment.notes?.trim();
+
     final descriptionBuffer = StringBuffer()
       ..writeln('Scheduled via Syncro Smart Engine')
       ..writeln('Category: ${eventType.name} (${eventType.effectiveCode})')
@@ -267,6 +270,9 @@ class CalendarSyncService {
       descriptionBuffer
           .writeln('Protocol Visit: #${appointment.visitIndex! + 1}');
     }
+    if (cleanNotes != null && cleanNotes.isNotEmpty) {
+      descriptionBuffer.writeln('Notes: $cleanNotes');
+    }
 
     final externalEvent = ExternalCalendarEvent(
       externalEventId:
@@ -274,6 +280,8 @@ class CalendarSyncService {
       calendarId: targetCalendarId,
       title: title,
       description: descriptionBuffer.toString().trim(),
+      location:
+          (cleanLocation != null && cleanLocation.isNotEmpty) ? cleanLocation : null,
       timeRange: appointment.timeRange,
       reminderMinutesBefore: 30,
     );

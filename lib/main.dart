@@ -16,6 +16,8 @@ import 'features/scheduling/domain/models/entity.dart';
 import 'features/scheduling/domain/models/event_type.dart';
 import 'features/scheduling/presentation/providers/preferences_persistence.dart';
 import 'features/scheduling/presentation/providers/scheduling_providers.dart';
+export 'features/scheduling/presentation/providers/scheduling_providers.dart'
+    show isActionDockedProvider, selectedTabIndexProvider;
 import 'features/scheduling/presentation/screens/agenda_screen.dart';
 import 'features/scheduling/presentation/screens/entities_screen.dart';
 import 'features/scheduling/presentation/screens/event_types_screen.dart';
@@ -55,12 +57,7 @@ class SyncroApp extends ConsumerWidget {
   }
 }
 
-/// Provides the currently selected bottom navigation tab index.
-final selectedTabIndexProvider = StateProvider<int>((ref) => 0);
-
-/// Tracks whether the user has scrolled down in a scrollable list so the
-/// Floating Action Button docks/sticks into the Floating Glass Bottom Bar.
-final isActionDockedProvider = StateProvider<bool>((ref) => false);
+/// Live App UI Root: SyncroHomeScreen (with floating glass navigation)
 
 class SyncroHomeScreen extends ConsumerStatefulWidget {
   const SyncroHomeScreen({super.key});
@@ -128,16 +125,21 @@ class _SyncroHomeScreenState extends ConsumerState<SyncroHomeScreen>
           final conflicts = await ref.read(calendarConflictsProvider.future);
           if (conflicts.isNotEmpty && mounted) {
             final first = conflicts.values.first;
+            final strings = ref.read(appStringsProvider);
             await LocalNotificationService.instance.showNotification(
               id: 201,
-              title: 'Syncro Calendar Conflict',
-              body:
-                  '${conflicts.length} collision(s) detected: "${first.conflictingEvent.title}". Tap to resolve.',
+              title: strings.isPt
+                  ? 'Conflito de Agenda no Syncro'
+                  : 'Syncro Calendar Conflict',
+              body: strings.isPt
+                  ? '${conflicts.length} conflito(s) detectado(s): "${first.conflictingEvent.title}". Toque para resolver.'
+                  : '${conflicts.length} collision(s) detected: "${first.conflictingEvent.title}". Tap to resolve.',
             );
           }
         } catch (_) {}
-        if (!mounted) return;
-        CalendarConnectSheet.show(context);
+        if (!restored && mounted) {
+          CalendarConnectSheet.show(context);
+        }
       });
     }
   }
@@ -293,28 +295,32 @@ class _SyncroHomeScreenState extends ConsumerState<SyncroHomeScreen>
               ),
             ),
             const SizedBox(width: 10),
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .primary
-                    .withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
+            Flexible(
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+                decoration: BoxDecoration(
                   color: Theme.of(context)
                       .colorScheme
                       .primary
-                      .withValues(alpha: 0.32),
+                      .withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.32),
+                  ),
                 ),
-              ),
-              child: Text(
-                tabLabels[selectedIndex],
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: Theme.of(context).colorScheme.primary,
+                child: Text(
+                  tabLabels[selectedIndex],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                 ),
               ),
             ),

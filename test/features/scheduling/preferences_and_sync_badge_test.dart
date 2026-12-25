@@ -74,7 +74,7 @@ void main() {
       container1.read(customMessageTemplateProvider.notifier).state =
           'Oi {name}, confirmado {date}';
       container1.read(showExternalEventsInAgendaProvider.notifier).state =
-          false;
+          true;
       container1.read(selectedPrimaryCalendarIdProvider.notifier).state =
           'cal-custom-1';
 
@@ -110,7 +110,7 @@ void main() {
         container2.read(customMessageTemplateProvider),
         'Oi {name}, confirmado {date}',
       );
-      expect(container2.read(showExternalEventsInAgendaProvider), isFalse);
+      expect(container2.read(showExternalEventsInAgendaProvider), isTrue);
       expect(
         container2.read(selectedPrimaryCalendarIdProvider),
         'cal-custom-1',
@@ -476,6 +476,49 @@ void main() {
       expect(find.text('Sign out'), findsOneWidget);
       expect(find.text('Ensure Default "Syncro" Calendar'), findsNothing);
       expect(find.text('Token / OAuth'), findsNothing);
+    });
+
+    testWidgets(
+        'external calendar events default to off and require explicit confirmation to enable',
+        (WidgetTester tester) async {
+      final repo = InMemorySchedulingRepository();
+      final client = InMemoryCalendarClient();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('external_events_confirm_test'),
+          overrides: [
+            schedulingRepositoryProvider.overrideWithValue(repo),
+            calendarClientProvider.overrideWithValue(client),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: CalendarConnectSheet()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(CalendarConnectSheet)),
+      );
+      expect(container.read(showExternalEventsInAgendaProvider), isFalse);
+
+      // Tap switch -> confirmation dialog appears
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(find.text('Show Calendar Events in Syncro?'), findsOneWidget);
+
+      // Cancel keeps switch off
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(container.read(showExternalEventsInAgendaProvider), isFalse);
+
+      // Tap switch again and confirm -> turns on
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes, Show'));
+      await tester.pumpAndSettle();
+      expect(container.read(showExternalEventsInAgendaProvider), isTrue);
     });
   });
 }

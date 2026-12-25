@@ -8,7 +8,6 @@ import '../../data/calendar/google_cloud_calendar_service.dart';
 import '../../data/local/app_database.dart';
 import '../../data/repositories/drift_scheduling_repository.dart';
 import '../../data/repositories/scheduling_repository.dart';
-import '../../data/seed/demo_seed_service.dart';
 import '../../domain/models/appointment.dart';
 import '../../domain/models/conflict_report.dart';
 import '../../domain/models/entity.dart';
@@ -19,6 +18,7 @@ import '../../domain/models/time_range.dart';
 import '../../domain/models/work_schedule.dart';
 import '../../domain/services/backup_service.dart';
 import '../../domain/services/calendar_sync_service.dart';
+import '../../../../core/services/backup_file_service.dart';
 
 /// Singleton Drift SQLite database provider.
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -75,16 +75,10 @@ final externalCalendarsFutureProvider =
   return client.retrieveCalendars();
 });
 
-/// Demo scenario seeder service provider.
-final demoSeedServiceProvider = Provider<DemoSeedService>((ref) {
-  final repository = ref.watch(schedulingRepositoryProvider);
-  return DemoSeedService(repository);
-});
-
-/// Runs once at startup to seed the "Friends Zone" and "Mounjaro Study" scenarios if the DB is empty.
+/// Ensures the local database is initialized on startup (clean-slate by default).
 final databaseInitializerProvider = FutureProvider<bool>((ref) async {
-  final seeder = ref.watch(demoSeedServiceProvider);
-  return seeder.seedIfEmpty();
+  await ref.watch(schedulingRepositoryProvider).getWorkSchedule();
+  return false;
 });
 
 /// Reactive stream of the user's configured [WorkSchedule].
@@ -137,6 +131,11 @@ final backupServiceProvider = Provider<BackupService>((ref) {
   return const BackupService();
 });
 
+/// Native SAF file picker & system share sheet helper for backup/ICS files.
+final backupFileServiceProvider = Provider<BackupFileService>((ref) {
+  return const BackupFileService();
+});
+
 /// User-selected primary calendar account ID (e.g. primary Google Calendar on device).
 final selectedPrimaryCalendarIdProvider = StateProvider<String?>((ref) {
   return null;
@@ -181,8 +180,9 @@ final activePrimaryCalendarProvider = Provider<ExternalCalendar?>((ref) {
 });
 
 /// Controls whether external Google/device calendar events are rendered directly in Tab 1 (Agenda).
+/// Disabled by default so users only see external calendar events after explicitly confirming.
 final showExternalEventsInAgendaProvider = StateProvider<bool>((ref) {
-  return true;
+  return false;
 });
 
 /// Fetches live external events from connected device calendars (excluding Syncro's own synced copies)
@@ -343,3 +343,15 @@ Future<CalendarSyncResult> runTrackedCalendarSync(WidgetRef ref) async {
     ref.read(calendarSyncInProgressProvider.notifier).state = false;
   }
 }
+
+/// Provides the currently selected bottom navigation tab index.
+final selectedTabIndexProvider = StateProvider<int>((ref) => 0);
+
+/// Tracks whether the user has scrolled down in a scrollable list so the
+/// Floating Action Button docks/sticks into the Floating Glass Bottom Bar.
+final isActionDockedProvider = StateProvider<bool>((ref) => false);
+
+/// Optional entity ID requested by another tab (e.g. People -> Quick Schedule)
+/// to preselect when [SchedulerScreen] renders.
+final schedulerPreselectedEntityIdProvider =
+    StateProvider<String?>((ref) => null);

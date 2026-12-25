@@ -73,6 +73,8 @@ class ConfirmationSheet extends ConsumerWidget {
       eventTypeName: categoryName,
       timeRange: appointment.timeRange,
       visitNumber: visitNum,
+      location: appointment.location,
+      notes: appointment.notes,
       tone: activeTone,
       customTemplate: customTemplate,
     );
@@ -275,6 +277,25 @@ class ConfirmationSheet extends ConsumerWidget {
                       messageText,
                     ),
                   ),
+                  if (phoneDigits.isNotEmpty)
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.call_outlined, size: 18),
+                      label: Text(strings.isPt ? 'Ligar' : 'Call'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: () => _launchChannel(
+                        context,
+                        Uri.parse('tel:$phoneDigits'),
+                        phoneDigits,
+                      ),
+                    ),
                   FilledButton.tonalIcon(
                     icon: const Icon(Icons.email_outlined, size: 18),
                     label: const Text('Email'),
@@ -351,8 +372,8 @@ class ConfirmationSheet extends ConsumerWidget {
             SnackBar(
               content: Text(
                 strings.isPt
-                    ? 'App externo indisponível no emulador — mensagem copiada!'
-                    : 'External app unavailable on emulator — message copied!',
+                    ? 'Não foi possível abrir o app — mensagem copiada!'
+                    : 'Could not open external app — message copied!',
               ),
             ),
           );

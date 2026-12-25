@@ -25,13 +25,13 @@ class PersonFormSheet extends ConsumerStatefulWidget {
     this.initialEventTypes,
   });
 
-  static Future<void> show(
+  static Future<Entity?> show(
     BuildContext context, {
     Entity? existing,
     List<EventType>? initialEventTypes,
   }) {
     HapticFeedback.mediumImpact();
-    return showModalBottomSheet<void>(
+    return showModalBottomSheet<Entity>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -170,7 +170,7 @@ class _PersonFormSheetState extends ConsumerState<PersonFormSheet> {
     );
 
     await repo.upsertEntity(entity);
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop(entity);
   }
 
   @override
@@ -412,7 +412,9 @@ class _PersonFormSheetState extends ConsumerState<PersonFormSheet> {
                                 size: 20,
                               ),
                               labelText: isPt ? 'Nome Completo' : 'Full Name',
-                              hintText: 'e.g. Alex / Patient 103',
+                              hintText: isPt
+                                  ? 'Ex: Ana Silva'
+                                  : 'e.g. Alex / Patient 103',
                             ),
                           ),
                           const SizedBox(height: 14),
@@ -505,12 +507,14 @@ class _PersonFormSheetState extends ConsumerState<PersonFormSheet> {
                                 TextField(
                                   controller: _phoneCtrl,
                                   keyboardType: TextInputType.phone,
-                                  decoration: const InputDecoration(
-                                    prefixIcon: Icon(
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(
                                       Icons.phone_outlined,
                                       size: 19,
                                     ),
-                                    labelText: 'WhatsApp / Phone',
+                                    labelText: isPt
+                                        ? 'WhatsApp / Telefone'
+                                        : 'WhatsApp / Phone',
                                     hintText: '+55 11 99999-0000',
                                   ),
                                 ),
@@ -518,13 +522,15 @@ class _PersonFormSheetState extends ConsumerState<PersonFormSheet> {
                                 TextField(
                                   controller: _emailCtrl,
                                   keyboardType: TextInputType.emailAddress,
-                                  decoration: const InputDecoration(
-                                    prefixIcon: Icon(
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(
                                       Icons.alternate_email_rounded,
                                       size: 19,
                                     ),
                                     labelText: 'Email',
-                                    hintText: 'participant@example.com',
+                                    hintText: isPt
+                                        ? 'contato@exemplo.com'
+                                        : 'participant@example.com',
                                   ),
                                 ),
                               ],

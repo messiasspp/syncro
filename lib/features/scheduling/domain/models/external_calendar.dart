@@ -24,6 +24,7 @@ class ExternalCalendarEvent {
   final String calendarId;
   final String title;
   final String? description;
+  final String? location;
   final TimeRange timeRange;
   final int reminderMinutesBefore;
 
@@ -32,6 +33,7 @@ class ExternalCalendarEvent {
     required this.calendarId,
     required this.title,
     this.description,
+    this.location,
     required this.timeRange,
     this.reminderMinutesBefore = 30,
   });
@@ -41,6 +43,7 @@ class ExternalCalendarEvent {
     String? calendarId,
     String? title,
     String? description,
+    String? location,
     TimeRange? timeRange,
     int? reminderMinutesBefore,
   }) {
@@ -49,6 +52,7 @@ class ExternalCalendarEvent {
       calendarId: calendarId ?? this.calendarId,
       title: title ?? this.title,
       description: description ?? this.description,
+      location: location ?? this.location,
       timeRange: timeRange ?? this.timeRange,
       reminderMinutesBefore:
           reminderMinutesBefore ?? this.reminderMinutesBefore,

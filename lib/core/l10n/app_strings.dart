@@ -67,11 +67,6 @@ class AppStrings {
   String get syncCalendarsTooltip => isPt
       ? 'Sincronizar com Calendários do Dispositivo'
       : 'Sync with Device Calendars';
-  String get resetDemoDataTooltip =>
-      isPt ? 'Restaurar Cenários de Demonstração' : 'Reset & Re-seed Demo Data';
-  String get demoResetSuccess => isPt
-      ? 'Cenários de demonstração recriados sem conflitos!'
-      : 'Demo scenarios reset & re-seeded collision-free!';
 
   // Agenda Screen
   String get allFilter => isPt ? 'Todos' : 'All';
@@ -138,26 +133,25 @@ class AppStrings {
   String get exportJsonLabel =>
       isPt ? 'Exportar Backup Completo (JSON)' : 'Export Full Backup (JSON)';
   String get exportJsonSubtitle => isPt
-      ? 'Protocolos, pessoas, grupos e agendamentos'
-      : 'Protocols, people, groups & appointments';
+      ? 'Horários, preferências, protocolos, pessoas, grupos e agendamentos'
+      : 'Work hours, preferences, protocols, people, groups & appointments';
   String get exportIcsLabel =>
       isPt ? 'Exportar Calendário Padrão (.ics)' : 'Export Standard Calendar (.ics)';
   String get exportIcsSubtitle => isPt
       ? 'Formato iCalendar (RFC 5545) compatível com Google/Apple'
       : 'iCalendar RFC 5545 format compatible with Google/Apple';
   String get importJsonLabel =>
-      isPt ? 'Restaurar Backup (JSON)' : 'Restore Backup (JSON)';
+      isPt ? 'Restaurar Backup (.json / .ics)' : 'Restore Backup (.json / .ics)';
   String get importJsonSubtitle => isPt
-      ? 'Restaurar base a partir de texto ou arquivo JSON'
-      : 'Restore database from JSON text or file';
-  String get copyJsonAction => isPt ? 'Copiar JSON' : 'Copy JSON';
-  String get copyIcsAction => isPt ? 'Copiar .ICS' : 'Copy .ICS';
-  String get pasteAndImportAction =>
-      isPt ? 'Colar e Restaurar' : 'Paste & Restore';
+      ? 'Importar de arquivo do celular/Drive ou colar texto'
+      : 'Import from device/Drive file or paste text';
+  String get copyJsonAction => isPt ? 'Exportar' : 'Export';
+  String get copyIcsAction => isPt ? 'Exportar .ICS' : 'Export .ICS';
+  String get pasteAndImportAction => isPt ? 'Restaurar' : 'Restore';
   String get exportPreviewTitle =>
       isPt ? 'Pré-visualização do Arquivo' : 'File Export Preview';
   String get importBackupDialogTitle =>
-      isPt ? 'Restaurar Dados (JSON)' : 'Restore Data (JSON)';
+      isPt ? 'Restaurar Dados (.json / .ics)' : 'Restore Data (.json / .ics)';
   String get importConfirmWarning => isPt
       ? 'Aviso: Restaurar substituirá os dados atuais. Deseja prosseguir?'
       : 'Warning: Restoring will overwrite existing database records. Do you wish to continue?';
@@ -253,20 +247,15 @@ class AppStrings {
       : 'Connected Device Calendars';
   String get syncNowButton =>
       isPt ? 'Sincronizar Agora' : 'Sync All Confirmed Appointments';
-  String get resetDemoButton =>
-      isPt ? 'Restaurar Dados de Demonstração' : 'Reset Pre-seeded Demo Data';
-  String get startFreshButton => isPt
-      ? 'Começar do Zero (Sem Dados Demo)'
-      : 'Start Fresh (Clear All Demo Data)';
-  String get startFreshConfirmTitle => isPt
-      ? 'Limpar Tudo e Começar do Zero?'
-      : 'Clear All & Start Fresh?';
+  String get startFreshButton =>
+      isPt ? 'Limpar Todos os Dados' : 'Clear All Data';
+  String get startFreshConfirmTitle =>
+      isPt ? 'Limpar Todos os Dados?' : 'Clear All Data?';
   String get startFreshConfirmMessage => isPt
-      ? 'Isso apagará todos os agendamentos, protocolos, pessoas e categorias de demonstração para você usar o app apenas com seus dados reais.'
-      : 'This will remove all demo appointments, protocols, entities, and categories so you can use Syncro with your own real data.';
-  String get startFreshSuccess => isPt
-      ? 'Base limpa! Modo de uso real ativado (sem dados demo).'
-      : 'Database cleared! Clean-slate mode active (zero demo data).';
+      ? 'Isso apagará todos os agendamentos, protocolos, pessoas e grupos salvos no Syncro.'
+      : 'This will permanently remove all appointments, protocols, people, and groups saved in Syncro.';
+  String get startFreshSuccess =>
+      isPt ? 'Todos os dados foram limpos.' : 'All data cleared.';
   String get swipeToConfirmHint =>
       isPt ? 'Deslize para confirmar →' : 'Swipe right to confirm →';
   String get allDatesLabel => isPt ? 'Todas as Datas' : 'All Dates';
@@ -275,7 +264,7 @@ class AppStrings {
   String get clearFilter => isPt ? 'Limpar Filtro' : 'Clear Filter';
   String get viewAll => isPt ? 'Ver Todos' : 'View All';
 
-  String monthName(int month) {
+  String monthName(int month, {bool short = false}) {
     if (isPt) {
       const ptMonths = [
         '',
@@ -292,7 +281,24 @@ class AppStrings {
         'Novembro',
         'Dezembro',
       ];
-      return (month >= 1 && month <= 12) ? ptMonths[month] : '';
+      const ptShort = [
+        '',
+        'Jan',
+        'Fev',
+        'Mar',
+        'Abr',
+        'Mai',
+        'Jun',
+        'Jul',
+        'Ago',
+        'Set',
+        'Out',
+        'Nov',
+        'Dez',
+      ];
+      return (month >= 1 && month <= 12)
+          ? (short ? ptShort[month] : ptMonths[month])
+          : '';
     } else {
       const enMonths = [
         '',
@@ -309,7 +315,24 @@ class AppStrings {
         'November',
         'December',
       ];
-      return (month >= 1 && month <= 12) ? enMonths[month] : '';
+      const enShort = [
+        '',
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
+      return (month >= 1 && month <= 12)
+          ? (short ? enShort[month] : enMonths[month])
+          : '';
     }
   }
 
@@ -359,8 +382,21 @@ class AppStrings {
 
   String formatDateHeader(DateTime date) {
     final dayName = weekdayName(date.weekday);
-    final formatted = DateFormat('MMM d, yyyy').format(date);
-    return '$dayName, $formatted';
+    final shortMonth = monthName(date.month, short: true);
+    if (isPt) {
+      return '$dayName, ${date.day} de ${shortMonth.toLowerCase()}, ${date.year}';
+    }
+    return '$dayName, $shortMonth ${date.day}, ${date.year}';
+  }
+
+  String formatShortDate(DateTime date) {
+    final wd = weekdayName(date.weekday, short: true);
+    if (isPt) {
+      final dd = date.day.toString().padLeft(2, '0');
+      final mm = date.month.toString().padLeft(2, '0');
+      return '$dd/$mm/${date.year} ($wd)';
+    }
+    return '$wd, ${monthName(date.month, short: true)} ${date.day}, ${date.year}';
   }
 
   String formatTime(DateTime time) {
@@ -390,6 +426,8 @@ class AppStrings {
     required String eventTypeName,
     required TimeRange timeRange,
     int? visitNumber,
+    String? location,
+    String? notes,
     MessageTone tone = MessageTone.friendly,
     String? customTemplate,
   }) {
@@ -398,6 +436,8 @@ class AppStrings {
     final visitTag = visitNumber != null
         ? (isPt ? ' (Visita #$visitNumber)' : ' (Visit #$visitNumber)')
         : '';
+    final cleanLocation = location?.trim() ?? '';
+    final cleanNotes = notes?.trim() ?? '';
 
     if (tone == MessageTone.custom &&
         customTemplate != null &&
@@ -407,34 +447,40 @@ class AppStrings {
           .replaceAll('{category}', eventTypeName)
           .replaceAll('{date}', dateStr)
           .replaceAll('{time}', timeStr)
-          .replaceAll('{visit}', visitTag);
+          .replaceAll('{visit}', visitTag)
+          .replaceAll('{location}', cleanLocation)
+          .replaceAll('{notes}', cleanNotes);
     }
+
+    final locationSuffix = cleanLocation.isNotEmpty
+        ? '\n${isPt ? "Local" : "Location"}: $cleanLocation'
+        : '';
 
     switch (tone) {
       case MessageTone.clinical:
         if (isPt) {
           return 'Prezado(a) $participantName, confirmamos sua sessão clínica de '
               '"$eventTypeName$visitTag" para $dateStr, das $timeStr. '
-              'Recomendamos chegar com 10 minutos de antecedência. Confirme o recebimento.';
+              'Recomendamos chegar com 10 minutos de antecedência. Confirme o recebimento.$locationSuffix';
         } else {
           return 'Dear $participantName, this is a confirmation for your clinical session '
               '"$eventTypeName$visitTag" on $dateStr ($timeStr). '
-              'Please arrive 10 minutes early and reply to confirm attendance.';
+              'Please arrive 10 minutes early and reply to confirm attendance.$locationSuffix';
         }
       case MessageTone.reminder:
         if (isPt) {
-          return 'Lembrete Syncro: $eventTypeName$visitTag com $participantName — $dateStr ($timeStr).';
+          return 'Lembrete Syncro: $eventTypeName$visitTag com $participantName — $dateStr ($timeStr).$locationSuffix';
         } else {
-          return 'Syncro Reminder: $eventTypeName$visitTag with $participantName — $dateStr ($timeStr).';
+          return 'Syncro Reminder: $eventTypeName$visitTag with $participantName — $dateStr ($timeStr).$locationSuffix';
         }
       case MessageTone.friendly:
       case MessageTone.custom:
         if (isPt) {
           return 'Olá $participantName! Seu agendamento de "$eventTypeName$visitTag" '
-              'está marcado para $dateStr, das $timeStr. Até lá!';
+              'está marcado para $dateStr, das $timeStr. Até lá!$locationSuffix';
         } else {
           return 'Hi $participantName! Your "$eventTypeName$visitTag" appointment '
-              'is scheduled for $dateStr at $timeStr. Please reply to confirm!';
+              'is scheduled for $dateStr at $timeStr. Please reply to confirm!$locationSuffix';
         }
     }
   }

@@ -48,6 +48,7 @@ void main() {
     // 4. Switch back to Timeline View
     await tester.tap(find.text('Timeline'));
     await tester.pumpAndSettle();
-    expect(find.text('Friends Zone'), findsWidgets);
+    expect(find.text('Timeline'), findsOneWidget);
+    expect(find.text('No appointments found for this filter.'), findsOneWidget);
   });
 }

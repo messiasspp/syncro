@@ -86,7 +86,46 @@ class _EventTypesScreenState extends ConsumerState<EventTypesScreen> {
         }
         final local = index - leading;
         if (local == windowCount) {
-          if (total == 0) return const SizedBox.shrink();
+          if (total == 0) {
+            return GlassContainer(
+              padding: const EdgeInsets.all(24),
+              borderRadius: 22,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.category_outlined,
+                    size: 44,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.65),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    strings.isPt ? 'Nenhum grupo ainda' : 'No groups yet',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    strings.isPt
+                        ? 'Crie um grupo para definir horários, duração e regras de agendamento.'
+                        : 'Create a group to define allowed hours, duration, and scheduling rules.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: Text(strings.newEventTypeButton),
+                    onPressed: () => GroupFormSheet.show(context),
+                  ),
+                ],
+              ),
+            );
+          }
           return PagerFooter(
             hasMore: _pager.hasMore(total),
             loadMoreLabel: strings.loadMoreLabel(_pager.remaining(total)),

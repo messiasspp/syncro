@@ -1,20 +1,14 @@
-import 'dart:io';
+import 'package:syncro/features/scheduling/data/repositories/scheduling_repository.dart';
+import 'package:syncro/features/scheduling/domain/models/appointment.dart';
+import 'package:syncro/features/scheduling/domain/models/entity.dart';
+import 'package:syncro/features/scheduling/domain/models/event_type.dart';
+import 'package:syncro/features/scheduling/domain/models/protocol_enrollment.dart';
+import 'package:syncro/features/scheduling/domain/models/time_range.dart';
+import 'package:syncro/features/scheduling/domain/models/work_schedule.dart';
+import 'package:syncro/features/scheduling/domain/services/protocol_cascade_service.dart';
 
-import 'package:path_provider/path_provider.dart';
-
-import '../../domain/models/appointment.dart';
-import '../../domain/models/entity.dart';
-import '../../domain/models/event_type.dart';
-import '../../domain/models/protocol_enrollment.dart';
-import '../../domain/models/time_range.dart';
-import '../../domain/models/work_schedule.dart';
-import '../../domain/services/protocol_cascade_service.dart';
-import '../repositories/scheduling_repository.dart';
-
-/// Service that initializes or resets the two canonical Syncro demo scenarios:
-/// 1. **Friends Zone (Personal):** Mendy — outside work hours (Thu 19:00–22:00, Sat 12:00–18:00).
-/// 2. **Mounjaro Clinical Study (Professional):** Patient 101 & Patient 102 — work hours only
-///    (Mon/Wed 08:00–12:00, 45m + 15m buffers), 1-year 24-visit bi-weekly protocol roadmaps.
+/// Test-only fixture that seeds canonical scheduling scenarios
+/// ("Friends Zone" and "Mounjaro Clinical Study") for unit/integration tests.
 class DemoSeedService {
   static const String friendsZoneTypeId = 'type_friends_zone';
   static const String mounjaroStudyTypeId = 'type_mounjaro_study';
@@ -26,58 +20,20 @@ class DemoSeedService {
   static const String patient101EnrollmentId = 'enrollment_patient_101';
   static const String patient102EnrollmentId = 'enrollment_patient_102';
 
-  static const String _cleanSlateFlagFilename = 'syncro_clean_slate.flag';
   static bool _inMemoryCleanSlateFlag = false;
 
   final SchedulingRepository _repository;
 
   const DemoSeedService(this._repository);
 
-  static bool get _useNativeFileFlag =>
-      Platform.isAndroid || Platform.isIOS;
+  Future<bool> isCleanSlateEnabled() async => _inMemoryCleanSlateFlag;
 
-  /// Returns true if the user explicitly opted into Clean Slate / Production Mode
-  /// (so cold restarts will not re-inject mock/demo data).
-  Future<bool> isCleanSlateEnabled() async {
-    if (_inMemoryCleanSlateFlag) return true;
-    if (!_useNativeFileFlag) return _inMemoryCleanSlateFlag;
-    try {
-      final dir = await getApplicationDocumentsDirectory()
-          .timeout(const Duration(milliseconds: 300));
-      final file = File('${dir.path}/$_cleanSlateFlagFilename');
-      return file.existsSync();
-    } catch (_) {
-      return _inMemoryCleanSlateFlag;
-    }
-  }
-
-  Future<void> _setCleanSlateFlag(bool enabled) async {
-    _inMemoryCleanSlateFlag = enabled;
-    if (!_useNativeFileFlag) return;
-    try {
-      final dir = await getApplicationDocumentsDirectory()
-          .timeout(const Duration(milliseconds: 300));
-      final file = File('${dir.path}/$_cleanSlateFlagFilename');
-      if (enabled) {
-        await file.writeAsString('clean_slate=true');
-      } else if (file.existsSync()) {
-        await file.delete();
-      }
-    } catch (_) {
-      // Fallback to in-memory flag in pure-Dart unit test environments
-    }
-  }
-
-  /// Wipes all demo/mock data and activates Clean Slate / Production Mode
-  /// so future cold boots start with the user's real data only.
   Future<void> clearToCleanSlate() async {
-    await _setCleanSlateFlag(true);
+    _inMemoryCleanSlateFlag = true;
     await _repository.clearAllData();
     await _repository.saveWorkSchedule(const WorkSchedule());
   }
 
-  /// Seeds the database only if no EventTypes exist yet AND the user has not
-  /// switched to Clean Slate / Production Mode.
   Future<bool> seedIfEmpty({DateTime? referenceDate}) async {
     if (await isCleanSlateEnabled()) {
       return false;
@@ -90,17 +46,14 @@ class DemoSeedService {
     return true;
   }
 
-  /// Clears all existing scheduling data and populates a fresh, collision-free set
-  /// of demo scenarios anchored at [referenceDate] (defaults to next Monday).
   Future<void> resetAndSeed({DateTime? referenceDate}) async {
-    await _setCleanSlateFlag(false);
+    _inMemoryCleanSlateFlag = false;
     await _repository.clearAllData();
 
     final anchorMonday = _normalizeToMonday(
       referenceDate ?? DateTime(2026, 11, 9),
     );
 
-    // 1. Seed Default Work Schedule (Mon-Fri, 08:00 - 18:00)
     const workSchedule = WorkSchedule(
       workDays: {
         DateTime.monday,
@@ -116,7 +69,6 @@ class DemoSeedService {
     );
     await _repository.saveWorkSchedule(workSchedule);
 
-    // 2. Seed Event Types
     const friendsZoneType = EventType(
       id: friendsZoneTypeId,
       name: 'Friends Zone',
@@ -168,7 +120,6 @@ class DemoSeedService {
     await _repository.upsertEventType(friendsZoneType);
     await _repository.upsertEventType(mounjaroStudyType);
 
-    // 3. Seed Entities (Mendy, Patient 101, Patient 102)
     const mendy = Entity(
       id: mendyEntityId,
       name: 'Mendy',
@@ -204,7 +155,6 @@ class DemoSeedService {
     await _repository.upsertEntity(patient101);
     await _repository.upsertEntity(patient102);
 
-    // 4. Seed Protocol Enrollments (24 visits, 14-day cadence)
     final enrollment101 = ProtocolEnrollment(
       id: patient101EnrollmentId,
       entityId: patient101.id,
@@ -230,11 +180,9 @@ class DemoSeedService {
     await _repository.upsertProtocolEnrollment(enrollment101);
     await _repository.upsertProtocolEnrollment(enrollment102);
 
-    // 5. Generate Collision-Free Appointments
     final List<Appointment> allSeededAppointments = [];
     final List<TimeRange> cumulativeBusySlots = [];
 
-    // 5a. Patient 101: 24-visit sequence
     final visits101 = ProtocolCascadeService.generateInitialSequence(
       enrollment: enrollment101,
       eventType: mounjaroStudyType,
@@ -245,7 +193,6 @@ class DemoSeedService {
     allSeededAppointments.addAll(visits101);
     cumulativeBusySlots.addAll(visits101.map((a) => a.timeRange));
 
-    // 5b. Patient 102: 24-visit sequence (respects Patient 101's slots + Wednesday 10:00-12:00 override)
     final visits102 = ProtocolCascadeService.generateInitialSequence(
       enrollment: enrollment102,
       eventType: mounjaroStudyType,
@@ -256,8 +203,6 @@ class DemoSeedService {
     allSeededAppointments.addAll(visits102);
     cumulativeBusySlots.addAll(visits102.map((a) => a.timeRange));
 
-    // 5c. Mendy (Friends Zone): Scheduled on Tuesday evening at 22:00 (10:00 PM)
-    // in the current week, aligning with personal events to demonstrate real-time collision detection.
     final mendySlot = TimeRange(
       start: DateTime(
         anchorMonday.year,

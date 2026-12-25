@@ -15,6 +15,9 @@ import '../../domain/models/work_schedule.dart';
 import '../../domain/services/protocol_cascade_service.dart';
 import '../../domain/services/slot_finder.dart';
 import '../providers/scheduling_providers.dart';
+import '../widgets/group_form_sheet.dart';
+import '../widgets/person_form_sheet.dart';
+import '../widgets/slot_group_accordion.dart';
 
 /// Tab 4: Glassmorphic Interactive Smart Slot Finder & Protocol Cascade Diff Manager.
 class SchedulerScreen extends ConsumerStatefulWidget {
@@ -28,6 +31,8 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
   int _modeIndex = 0; // 0 = Slot Finder, 1 = Protocol Cascade
   String? _selectedEntityId;
   final Set<String> _extraEntityIds = {};
+  final List<Entity> _createdEntities = [];
+  final List<EventType> _createdEventTypes = [];
   int _recurrenceMode = 0; // 0 = Once, 1 = Weekly (4x), 2 = Biweekly (4x), 3 = Monthly (3x)
   String? _selectedEnrollmentId;
   int _selectedVisitIndex = 1;
@@ -35,6 +40,8 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
 
   List<TimeRange> _candidateSlots = const [];
   bool _hasSearchedSlots = false;
+  final Set<String> _expandedDayKeys = <String>{};
+  final Set<String> _expandedTurnKeys = <String>{};
   String? _lastCascadeSummary;
   Map<int, DateTime> _previousVisitStarts = const {};
 
@@ -42,6 +49,8 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
   /// visit sequence (each: 8 per page, at most 24 mounted).
   final WindowedPager _slotsPager = WindowedPager(pageSize: 8, maxWindow: 24);
   final WindowedPager _visitsPager = WindowedPager(pageSize: 8, maxWindow: 24);
+  final TextEditingController _locationCtrl = TextEditingController();
+  final TextEditingController _notesCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -56,9 +65,40 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
 
   @override
   void dispose() {
+    _locationCtrl.dispose();
+    _notesCtrl.dispose();
     _slotsPager.detach();
     _visitsPager.detach();
     super.dispose();
+  }
+
+  Future<void> _createPersonInline(List<EventType> eventTypes) async {
+    final created = await PersonFormSheet.show(
+      context,
+      initialEventTypes: eventTypes,
+    );
+    if (created != null && mounted) {
+      setState(() {
+        _createdEntities.removeWhere((e) => e.id == created.id);
+        _createdEntities.add(created);
+        _selectedEntityId = created.id;
+        _extraEntityIds.remove(created.id);
+        _candidateSlots = const [];
+        _hasSearchedSlots = false;
+        _expandedDayKeys.clear();
+        _expandedTurnKeys.clear();
+      });
+    }
+  }
+
+  Future<void> _createGroupInline() async {
+    final created = await GroupFormSheet.show(context);
+    if (created != null && mounted) {
+      setState(() {
+        _createdEventTypes.removeWhere((et) => et.id == created.id);
+        _createdEventTypes.add(created);
+      });
+    }
   }
 
   /// Builds `[Show earlier] + window items + [Load more footer]` for a list
@@ -99,12 +139,39 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
     final enrollmentsAsync = ref.watch(protocolEnrollmentsStreamProvider);
     final appointmentsAsync = ref.watch(appointmentsStreamProvider);
 
-    final entities = entitiesAsync.valueOrNull ?? const <Entity>[];
-    final eventTypes = eventTypesAsync.valueOrNull ?? const <EventType>[];
+    final streamEntities = entitiesAsync.valueOrNull ?? const <Entity>[];
+    final streamEventTypes =
+        eventTypesAsync.valueOrNull ?? const <EventType>[];
+    final entities = {
+      for (final e in streamEntities) e.id: e,
+      for (final e in _createdEntities) e.id: e,
+    }.values.toList();
+    final eventTypes = {
+      for (final et in streamEventTypes) et.id: et,
+      for (final et in _createdEventTypes) et.id: et,
+    }.values.toList();
     final workSchedule = workScheduleAsync.valueOrNull ?? const WorkSchedule();
     final enrollments =
         enrollmentsAsync.valueOrNull ?? const <ProtocolEnrollment>[];
     final appointments = appointmentsAsync.valueOrNull ?? const <Appointment>[];
+    final preselectedEntityId = ref.watch(schedulerPreselectedEntityIdProvider);
+
+    if (preselectedEntityId != null &&
+        entities.any((e) => e.id == preselectedEntityId)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(schedulerPreselectedEntityIdProvider.notifier).state = null;
+        setState(() {
+          _modeIndex = 0;
+          _selectedEntityId = preselectedEntityId;
+          _extraEntityIds.remove(preselectedEntityId);
+          _candidateSlots = const [];
+          _hasSearchedSlots = false;
+          _expandedDayKeys.clear();
+          _expandedTurnKeys.clear();
+        });
+      });
+    }
 
     final effectiveEntityId =
         _selectedEntityId ?? (entities.isNotEmpty ? entities.first.id : null);
@@ -190,34 +257,109 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (entities.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: selectedEntityId,
-                  decoration: InputDecoration(
-                    labelText:
-                        strings.isPt ? 'Pessoa' : 'People',
-                    prefixIcon: const Icon(Icons.person_outline_rounded),
+              if (entities.isEmpty || eventTypes.isEmpty)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: SyncroColors.electricIndigo.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color:
+                          SyncroColors.electricIndigo.withValues(alpha: 0.30),
+                    ),
                   ),
-                  items: entities
-                      .map(
-                        (e) => DropdownMenuItem(
-                          value: e.id,
-                          child: Text(
-                            e.name,
-                            overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            size: 18,
+                            color: SyncroColors.electricIndigo,
                           ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              strings.isPt
+                                  ? 'Adicione pelo menos um Grupo e uma Pessoa para buscar horários disponíveis.'
+                                  : 'Add at least one Group and one Person first to compute optimal slots.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (entities.isEmpty)
+                            FilledButton.tonalIcon(
+                              icon: const Icon(
+                                Icons.person_add_alt_1_rounded,
+                                size: 17,
+                              ),
+                              label: Text(strings.newEntityButton),
+                              onPressed: () => _createPersonInline(eventTypes),
+                            ),
+                          if (eventTypes.isEmpty)
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.add_rounded, size: 17),
+                              label: Text(strings.newEventTypeButton),
+                              onPressed: _createGroupInline,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              if (entities.isNotEmpty)
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey('scheduler_person_$selectedEntityId'),
+                        isExpanded: true,
+                        initialValue: selectedEntityId,
+                        decoration: InputDecoration(
+                          labelText: strings.isPt ? 'Pessoa' : 'Person',
+                          prefixIcon: const Icon(Icons.person_outline_rounded),
                         ),
-                      )
-                      .toList(),
-                  onChanged: (val) {
-                    setState(() {
-                      _selectedEntityId = val;
-                      if (val != null) _extraEntityIds.remove(val);
-                      _candidateSlots = const [];
-                      _hasSearchedSlots = false;
-                    });
-                  },
+                        items: entities
+                            .map(
+                              (e) => DropdownMenuItem(
+                                value: e.id,
+                                child: Text(
+                                  e.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          setState(() {
+                            _selectedEntityId = val;
+                            if (val != null) _extraEntityIds.remove(val);
+                            _candidateSlots = const [];
+                            _hasSearchedSlots = false;
+                            _expandedDayKeys.clear();
+                            _expandedTurnKeys.clear();
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      tooltip: strings.newEntityButton,
+                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+                      onPressed: () => _createPersonInline(eventTypes),
+                    ),
+                  ],
                 ),
               if (entities.length > 1) ...[
                 const SizedBox(height: 10),
@@ -254,6 +396,18 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
                             });
                           },
                         ),
+                    ActionChip(
+                      avatar: const Icon(Icons.add_rounded, size: 15),
+                      label: Text(
+                        strings.newEntityButton,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _createPersonInline(eventTypes),
+                    ),
                   ],
                 ),
               ],
@@ -269,7 +423,8 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
                   ),
                   subtitle: Text(
                     '${eventType.minDuration.inMinutes}m • '
-                    'Buffer ${eventType.bufferBefore.inMinutes}m/${eventType.bufferAfter.inMinutes}m',
+                    '${strings.isPt ? "Intervalo" : "Buffer"} '
+                    '${eventType.bufferBefore.inMinutes}m/${eventType.bufferAfter.inMinutes}m',
                   ),
                 ),
               const SizedBox(height: 8),
@@ -303,6 +458,44 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
                       },
                     ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _locationCtrl,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText:
+                      strings.isPt ? 'Local (opcional)' : 'Location (optional)',
+                  hintText: strings.isPt
+                      ? 'Ex: Consultório, Clínica ou Meet'
+                      : 'e.g. Clinic, Office, or Meet',
+                  prefixIcon:
+                      const Icon(Icons.location_on_outlined, size: 19),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _notesCtrl,
+                minLines: 1,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: strings.isPt
+                      ? 'Observações (opcional)'
+                      : 'Notes (optional)',
+                  hintText: strings.isPt
+                      ? 'Detalhes ou recomendações...'
+                      : 'Details or prep instructions...',
+                  prefixIcon: const Icon(Icons.notes_rounded, size: 19),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -342,11 +535,21 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
                           slotStep: const Duration(minutes: 30),
                         );
 
+                        final picked = slots.take(240).toList();
                         setState(() {
-                          // Ranked results, revealed 8 at a time by the pager.
-                          _candidateSlots = slots.take(40).toList();
+                          _candidateSlots = picked;
                           _hasSearchedSlots = true;
                           _slotsPager.reset();
+                          _expandedDayKeys.clear();
+                          _expandedTurnKeys.clear();
+                          if (picked.length <= 4) {
+                            for (final slot in picked) {
+                              final dk = dayKeyForDate(slot.start);
+                              _expandedDayKeys.add(dk);
+                              _expandedTurnKeys
+                                  .add(turnKeyFor(dk, turnForSlot(slot)));
+                            }
+                          }
                         });
                       },
               ),
@@ -354,101 +557,191 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        if (_hasSearchedSlots) ...[
-          Text(
-            strings.isPt
-                ? 'Top ${_candidateSlots.length} Horários Disponíveis (Sem Colisões)'
-                : 'Top ${_candidateSlots.length} Collision-Free Candidate Slots',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-          ),
-          const SizedBox(height: 10),
-          ..._windowedItems(
-            pager: _slotsPager,
-            total: _candidateSlots.length,
+        if (_hasSearchedSlots)
+          ..._buildGroupedCandidateResults(
+            context: context,
             strings: strings,
-            itemBuilder: (i) => StaggeredReveal(
-              index: i % _slotsPager.pageSize,
-              child: _CandidateSlotGlassCard(
-                slot: _candidateSlots[i],
-                rankIndex: i,
-                strings: strings,
-                onBook: selectedEntity == null || eventType == null
-                    ? null
-                    : () async {
-                        HapticFeedback.mediumImpact();
-                        final slot = _candidateSlots[i];
-                        final selectedParticipants = <Entity>[
-                          selectedEntity,
-                          for (final e in entities)
-                            if (e.id != selectedEntity.id &&
-                                _extraEntityIds.contains(e.id))
-                              e,
-                        ];
-                        final targetEntityId =
-                            selectedParticipants.length == 1
-                                ? selectedEntity.id
-                                : selectedParticipants
-                                    .map((e) => e.name)
-                                    .join(', ');
-                        final displayNames = selectedParticipants
-                            .map((e) => e.name)
-                            .join(', ');
-
-                        final offsets = switch (_recurrenceMode) {
-                          1 => const [0, 7, 14, 21],
-                          2 => const [0, 14, 28, 42],
-                          3 => const [0, 30, 60],
-                          _ => const [0],
-                        };
-                        final baseMs = DateTime.now().millisecondsSinceEpoch;
-                        for (int idx = 0; idx < offsets.length; idx++) {
-                          final dayOffset = offsets[idx];
-                          final shiftedRange = TimeRange(
-                            start: slot.start.add(Duration(days: dayOffset)),
-                            end: slot.end.add(Duration(days: dayOffset)),
-                          );
-                          final newApt = Appointment(
-                            id: 'apt_${baseMs}_$idx',
-                            entityId: targetEntityId,
-                            eventTypeId: eventType.id,
-                            timeRange: shiftedRange,
-                            status: AppointmentStatus.confirmed,
-                            visitIndex: offsets.length > 1 ? idx : null,
-                          );
-                          await ref
-                              .read(schedulingRepositoryProvider)
-                              .upsertAppointment(newApt);
-                          await ref
-                              .read(calendarSyncServiceProvider)
-                              .pushAppointmentToCalendar(newApt);
-                        }
-
-                        setState(() {
-                          _candidateSlots = _candidateSlots
-                              .where((s) => s != slot)
-                              .toList();
-                        });
-
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                strings.isPt
-                                    ? 'Agendado (${offsets.length}x) para $displayNames!'
-                                    : 'Booked (${offsets.length}x) & synced for $displayNames!',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-              ),
-            ),
+            selectedEntity: selectedEntity,
+            eventType: eventType,
+            entities: entities,
           ),
-        ],
       ],
     );
+  }
+
+  Future<void> _bookCandidateSlot({
+    required BuildContext context,
+    required AppStrings strings,
+    required Entity selectedEntity,
+    required EventType eventType,
+    required List<Entity> entities,
+    required TimeRange slot,
+  }) async {
+    HapticFeedback.mediumImpact();
+    final selectedParticipants = <Entity>[
+      selectedEntity,
+      for (final e in entities)
+        if (e.id != selectedEntity.id && _extraEntityIds.contains(e.id)) e,
+    ];
+    final targetEntityId = selectedParticipants.length == 1
+        ? selectedEntity.id
+        : selectedParticipants.map((e) => e.name).join(', ');
+    final displayNames = selectedParticipants.map((e) => e.name).join(', ');
+
+    final offsets = switch (_recurrenceMode) {
+      1 => const [0, 7, 14, 21],
+      2 => const [0, 14, 28, 42],
+      3 => const [0, 30, 60],
+      _ => const [0],
+    };
+    final baseMs = DateTime.now().millisecondsSinceEpoch;
+    final cleanLocation = _locationCtrl.text.trim();
+    final cleanNotes = _notesCtrl.text.trim();
+    for (int idx = 0; idx < offsets.length; idx++) {
+      final dayOffset = offsets[idx];
+      final shiftedRange = TimeRange(
+        start: slot.start.add(Duration(days: dayOffset)),
+        end: slot.end.add(Duration(days: dayOffset)),
+      );
+      final newApt = Appointment(
+        id: 'apt_${baseMs}_$idx',
+        entityId: targetEntityId,
+        eventTypeId: eventType.id,
+        timeRange: shiftedRange,
+        status: AppointmentStatus.confirmed,
+        visitIndex: offsets.length > 1 ? idx : null,
+        location: cleanLocation.isEmpty ? null : cleanLocation,
+        notes: cleanNotes.isEmpty ? null : cleanNotes,
+      );
+      await ref.read(schedulingRepositoryProvider).upsertAppointment(newApt);
+      await ref
+          .read(calendarSyncServiceProvider)
+          .pushAppointmentToCalendar(newApt);
+    }
+
+    setState(() {
+      _candidateSlots = _candidateSlots.where((s) => s != slot).toList();
+    });
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            strings.isPt
+                ? 'Agendado (${offsets.length}x) para $displayNames!'
+                : 'Booked (${offsets.length}x) & synced for $displayNames!',
+          ),
+        ),
+      );
+    }
+  }
+
+  List<Widget> _buildGroupedCandidateResults({
+    required BuildContext context,
+    required AppStrings strings,
+    required Entity? selectedEntity,
+    required EventType? eventType,
+    required List<Entity> entities,
+  }) {
+    if (_candidateSlots.isEmpty) {
+      return [
+        GlassContainer(
+          padding: const EdgeInsets.all(18),
+          borderRadius: 18,
+          child: Row(
+            children: [
+              Icon(
+                Icons.event_busy_rounded,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  strings.isPt
+                      ? 'Nenhum horário livre encontrado nos próximos 14 dias.'
+                      : 'No collision-free slots found in the next 14 days.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+
+    final dayGroups = groupSlotsByDayAndTurn(_candidateSlots);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    return [
+      Text(
+        strings.isPt
+            ? '${_candidateSlots.length} horários livres em ${dayGroups.length} dias'
+            : '${_candidateSlots.length} available slots across ${dayGroups.length} days',
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        strings.isPt
+            ? 'Toque no dia e no turno para escolher o horário'
+            : 'Tap a day, then a turn, to pick a slot',
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+      ),
+      const SizedBox(height: 10),
+      ..._windowedItems(
+        pager: _slotsPager,
+        total: dayGroups.length,
+        strings: strings,
+        itemBuilder: (i) {
+          final group = dayGroups[i];
+          final isToday = group.day == today;
+          final isDayExpanded = _expandedDayKeys.contains(group.dayKey);
+          return StaggeredReveal(
+            index: i % _slotsPager.pageSize,
+            child: DaySlotGroupCard(
+              group: group,
+              isToday: isToday,
+              isExpanded: isDayExpanded,
+              expandedTurnKeys: _expandedTurnKeys,
+              strings: strings,
+              onToggleDay: () {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  if (!_expandedDayKeys.remove(group.dayKey)) {
+                    _expandedDayKeys.add(group.dayKey);
+                  }
+                });
+              },
+              onToggleTurn: (SlotTurn turn) {
+                HapticFeedback.selectionClick();
+                final tk = turnKeyFor(group.dayKey, turn);
+                setState(() {
+                  if (!_expandedTurnKeys.remove(tk)) {
+                    _expandedTurnKeys.add(tk);
+                  }
+                });
+              },
+              onBook: selectedEntity == null || eventType == null
+                  ? null
+                  : (TimeRange slot) => _bookCandidateSlot(
+                        context: context,
+                        strings: strings,
+                        selectedEntity: selectedEntity,
+                        eventType: eventType,
+                        entities: entities,
+                        slot: slot,
+                      ),
+            ),
+          );
+        },
+      ),
+    ];
   }
 
   Widget _buildCascadeSection({
@@ -569,7 +862,9 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
                   for (int i = 0; i < (enrollment?.totalVisits ?? 6); i++)
                     DropdownMenuItem(
                       value: i,
-                      child: Text('Visit #${i + 1}'),
+                      child: Text(
+                        strings.isPt ? 'Visita #${i + 1}' : 'Visit #${i + 1}',
+                      ),
                     ),
                 ],
                 onChanged: (val) {
@@ -896,88 +1191,6 @@ class _ModeSegmentButton extends StatelessWidget {
   }
 }
 
-class _CandidateSlotGlassCard extends StatelessWidget {
-  final TimeRange slot;
-  final int rankIndex;
-  final AppStrings strings;
-  final VoidCallback? onBook;
-
-  const _CandidateSlotGlassCard({
-    required this.slot,
-    required this.rankIndex,
-    required this.strings,
-    required this.onBook,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final score = (99 - (rankIndex * 2)).clamp(85, 99);
-    return GlassContainer(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      borderRadius: 16,
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: SyncroColors.clinicalEmerald.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: SyncroColors.clinicalEmerald.withValues(alpha: 0.40),
-              ),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  '$score%',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                    color: SyncroColors.clinicalEmerald,
-                  ),
-                ),
-                const Text(
-                  'MATCH',
-                  style: TextStyle(
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w800,
-                    color: SyncroColors.clinicalEmerald,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  strings.formatDateHeader(slot.start),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${strings.formatTimeRange(slot)} (${slot.duration.inMinutes} min)',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          FilledButton.tonal(
-            onPressed: onBook,
-            child: Text(
-              strings.bookSlotButton,
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _CascadeVisitDiffCard extends StatelessWidget {
   final Appointment visit;
   final Appointment? previewVisit;
@@ -1114,8 +1327,8 @@ class _CascadeVisitDiffCard extends StatelessWidget {
               ),
               child: Text(
                 didShift
-                    ? 'CASCADED ${shiftDays >= 0 ? "+$shiftDays" : "$shiftDays"}d'
-                    : 'PREVIEW ${shiftDays >= 0 ? "+$shiftDays" : "$shiftDays"}d',
+                    ? '${strings.isPt ? "CASCATA" : "CASCADED"} ${shiftDays >= 0 ? "+$shiftDays" : "$shiftDays"}d'
+                    : '${strings.isPt ? "PRÉVIA" : "PREVIEW"} ${shiftDays >= 0 ? "+$shiftDays" : "$shiftDays"}d',
                 style: TextStyle(
                   fontSize: 9.5,
                   fontWeight: FontWeight.w900,

@@ -8,8 +8,10 @@ import 'package:syncro/features/scheduling/data/repositories/scheduling_reposito
 import 'package:syncro/features/scheduling/domain/models/entity.dart';
 import 'package:syncro/features/scheduling/domain/models/event_type.dart';
 import 'package:syncro/features/scheduling/presentation/providers/scheduling_providers.dart';
+import 'package:syncro/features/scheduling/presentation/screens/scheduler_screen.dart';
 import 'package:syncro/features/scheduling/presentation/widgets/group_form_sheet.dart';
 import 'package:syncro/features/scheduling/presentation/widgets/person_form_sheet.dart';
+import 'package:syncro/features/scheduling/presentation/widgets/quick_create_event_sheet.dart';
 
 void main() {
   testWidgets(
@@ -336,6 +338,143 @@ void main() {
       final lucas = entities.where((e) => e.name == 'Lucas Rocha').toList();
       expect(lucas.length, equals(1));
       expect(lucas.first.defaultEventTypeId, equals(neuro.first.id));
+    },
+  );
+
+  testWidgets(
+    'SchedulerScreen lets user add People inline from empty state and when populated',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final repo = InMemorySchedulingRepository();
+      final calendarClient = InMemoryCalendarClient(initialCalendars: const []);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            schedulingRepositoryProvider.overrideWithValue(repo),
+            calendarClientProvider.overrideWithValue(calendarClient),
+          ],
+          child: MaterialApp(
+            theme: SyncroTheme.darkTheme,
+            home: const Scaffold(body: SchedulerScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Empty state shows inline New Person button
+      expect(find.text('New Person'), findsOneWidget);
+      await tester.ensureVisible(find.text('New Person'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New Person'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Full Name'),
+        'Ana Silva',
+      );
+      await tester.ensureVisible(find.text('Save Person'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Person'));
+      await tester.pumpAndSettle();
+
+      // Auto-selected in Scheduler dropdown without leaving SchedulerScreen
+      expect(find.byType(SchedulerScreen), findsOneWidget);
+      expect(find.text('Ana Silva'), findsOneWidget);
+
+      // Add a second person via the inline tonal button next to dropdown
+      await tester.ensureVisible(find.byIcon(Icons.person_add_alt_1_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.person_add_alt_1_rounded));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Full Name'),
+        'Bruno Costa',
+      );
+      await tester.ensureVisible(find.text('Save Person'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Person'));
+      await tester.pumpAndSettle();
+
+      final entities = await repo.getAllEntities();
+      expect(entities.map((e) => e.name), containsAll(['Ana Silva', 'Bruno Costa']));
+      // Second person auto-selected; first appears as a FilterChip + inline ActionChip
+      expect(find.text('Bruno Costa'), findsOneWidget);
+      expect(find.text('Ana Silva'), findsOneWidget);
+      expect(find.widgetWithText(ActionChip, 'New Person'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'QuickCreateEventSheet lets user add Group and Person inline',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final repo = InMemorySchedulingRepository();
+      final calendarClient = InMemoryCalendarClient(initialCalendars: const []);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            schedulingRepositoryProvider.overrideWithValue(repo),
+            calendarClientProvider.overrideWithValue(calendarClient),
+          ],
+          child: MaterialApp(
+            theme: SyncroTheme.darkTheme,
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => ElevatedButton(
+                  onPressed: () => QuickCreateEventSheet.show(
+                    ctx,
+                    onOpenSmartScheduler: () {},
+                  ),
+                  child: const Text('Open Quick Create'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Quick Create'));
+      await tester.pumpAndSettle();
+
+      // Empty state offers inline New Group & New Person
+      await tester.ensureVisible(find.text('New Group'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New Group'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Group Name'),
+        'Therapy',
+      );
+      await tester.ensureVisible(find.text('Save Group'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Group'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('New Person'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New Person'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Full Name'),
+        'Julia Lima',
+      );
+      await tester.ensureVisible(find.text('Save Person'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Person'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('THE • Therapy'), findsWidgets);
+      expect(find.text('Julia Lima'), findsWidgets);
+      expect(find.byIcon(Icons.person_add_alt_1_rounded), findsOneWidget);
     },
   );
 }

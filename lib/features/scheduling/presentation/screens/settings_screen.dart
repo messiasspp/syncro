@@ -6,13 +6,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/l10n/app_strings.dart';
+import '../../../../core/services/backup_file_service.dart';
 import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/theme/syncro_theme.dart';
 import '../../../../core/widgets/glass_container.dart';
+import '../../domain/models/entity.dart';
+import '../../domain/models/event_type.dart';
 import '../../domain/models/work_schedule.dart';
 import '../../domain/services/backup_service.dart';
+import '../providers/preferences_persistence.dart';
 import '../providers/scheduling_providers.dart';
 import '../widgets/calendar_cleanup_sheet.dart';
+import 'work_schedule_screen.dart';
 
 /// Tab 5: Glassmorphic Control Center Settings (Theme, Localization, Work Schedule, Connected Calendars).
 class SettingsScreen extends ConsumerWidget {
@@ -160,133 +165,158 @@ class SettingsScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 14),
 
-        // 3. Primary Work Schedule Editor & 24h Boundary Visualizer
+        // 3. Primary Work Schedule Summary Card -> opens dedicated WorkScheduleScreen
         StaggeredReveal(
           index: 2,
           child: GlassContainer(
             padding: const EdgeInsets.all(16),
             borderRadius: 20,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+            onTap: () => WorkScheduleScreen.open(
+              context,
+              initialSchedule: workSchedule,
+            ),
+            child: Builder(
+              builder: (context) {
+                final activeDays = workSchedule.effectiveWorkDays;
+                final weeklyHours = workSchedule.totalWeeklyWorkHours;
+                final hoursBadge = activeDays.isEmpty
+                    ? (strings.isPt ? 'Sem jornada' : 'No workdays')
+                    : (weeklyHours == weeklyHours.roundToDouble()
+                        ? '${weeklyHours.round()}h/${strings.isPt ? "sem" : "wk"}'
+                        : '${weeklyHours.toStringAsFixed(1)}h/${strings.isPt ? "sem" : "wk"}');
+
+                String formatHourMin(int h, int m) {
+                  if (strings.use24Hour) {
+                    return '${h.toString().padLeft(2, '0')}:'
+                        '${m.toString().padLeft(2, '0')}';
+                  }
+                  final period = h >= 12 ? 'PM' : 'AM';
+                  final h12 = h == 0 ? 12 : (h > 12 ? h - 12 : h);
+                  return '$h12:${m.toString().padLeft(2, '0')} $period';
+                }
+
+                final workSummaryLine = activeDays.isEmpty
+                    ? (strings.isPt
+                        ? 'Nenhum dia de trabalho ativo'
+                        : 'No workdays configured')
+                    : (workSchedule.hasCustomPerDayShifts
+                        ? (strings.isPt
+                            ? 'Turnos personalizados por dia (${activeDays.length} ${activeDays.length == 1 ? "dia" : "dias"})'
+                            : 'Custom per-day shifts (${activeDays.length} ${activeDays.length == 1 ? "day" : "days"})')
+                        : '${strings.workHoursRangeLabel}: '
+                            '${formatHourMin(workSchedule.startHour, workSchedule.startMinute)} – '
+                            '${formatHourMin(workSchedule.endHour, workSchedule.endMinute)}');
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.work_outline_rounded,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        strings.workScheduleSectionTitle,
-                        style:
-                            Theme.of(context).textTheme.titleMedium?.copyWith(
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.work_outline_rounded,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            strings.workScheduleSectionTitle,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(
                                   fontWeight: FontWeight.w800,
                                 ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (final day in const [
-                      DateTime.sunday,
-                      DateTime.monday,
-                      DateTime.tuesday,
-                      DateTime.wednesday,
-                      DateTime.thursday,
-                      DateTime.friday,
-                      DateTime.saturday,
-                    ])
-                      _WeekdayOrb(
-                        label: strings.weekdayName(day, short: true),
-                        isSelected: workSchedule.workDays.contains(day),
-                        onTap: () async {
-                          HapticFeedback.selectionClick();
-                          final updatedDays = Set<int>.from(
-                            workSchedule.workDays,
-                          );
-                          if (updatedDays.contains(day)) {
-                            if (updatedDays.length > 1) {
-                              updatedDays.remove(day);
-                            }
-                          } else {
-                            updatedDays.add(day);
-                          }
-                          await ref
-                              .read(schedulingRepositoryProvider)
-                              .saveWorkSchedule(
-                                WorkSchedule(
-                                  workDays: updatedDays,
-                                  startHour: workSchedule.startHour,
-                                  startMinute: workSchedule.startMinute,
-                                  endHour: workSchedule.endHour,
-                                  endMinute: workSchedule.endMinute,
-                                ),
-                              );
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        icon: const Icon(Icons.wb_sunny_outlined, size: 18),
-                        label: Text(
-                          '${strings.isPt ? "Início" : "Start"}: '
-                          '${workSchedule.startHour.toString().padLeft(2, '0')}:'
-                          '${workSchedule.startMinute.toString().padLeft(2, '0')}',
+                          ),
                         ),
-                        onPressed: () async {
-                          HapticFeedback.selectionClick();
-                          final nextStart = workSchedule.startHour == 8 ? 9 : 8;
-                          await ref
-                              .read(schedulingRepositoryProvider)
-                              .saveWorkSchedule(
-                                WorkSchedule(
-                                  workDays: workSchedule.workDays,
-                                  startHour: nextStart,
-                                  startMinute: 0,
-                                  endHour: workSchedule.endHour,
-                                  endMinute: workSchedule.endMinute,
-                                ),
-                              );
-                        },
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            color: (activeDays.isEmpty
+                                    ? SyncroColors.amberSuggested
+                                    : SyncroColors.clinicalEmerald)
+                                .withValues(alpha: 0.14),
+                          ),
+                          child: Text(
+                            hoursBadge,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: activeDays.isEmpty
+                                  ? SyncroColors.amberSuggested
+                                  : SyncroColors.clinicalEmerald,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (final day in const [
+                          DateTime.sunday,
+                          DateTime.monday,
+                          DateTime.tuesday,
+                          DateTime.wednesday,
+                          DateTime.thursday,
+                          DateTime.friday,
+                          DateTime.saturday,
+                        ])
+                          _WeekdayOrb(
+                            label: strings.weekdayName(day, short: true),
+                            isSelected: activeDays.contains(day),
+                            onTap: () => WorkScheduleScreen.open(
+                              context,
+                              initialSchedule: workSchedule,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      workSummaryLine,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        icon: const Icon(Icons.nights_stay_outlined, size: 18),
-                        label: Text(
-                          '${strings.isPt ? "Fim" : "End"}: '
-                          '${workSchedule.endHour.toString().padLeft(2, '0')}:'
-                          '${workSchedule.endMinute.toString().padLeft(2, '0')}',
+                    const SizedBox(height: 2),
+                    Text(
+                      '${strings.isPt ? "Janela ativa" : "Awake window"}: '
+                      '${formatHourMin(workSchedule.wakingHour, workSchedule.wakingMinute)} – '
+                      '${formatHourMin(workSchedule.sleepHour, workSchedule.sleepMinute)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
-                        onPressed: () async {
-                          HapticFeedback.selectionClick();
-                          final nextEnd = workSchedule.endHour == 18 ? 17 : 18;
-                          await ref
-                              .read(schedulingRepositoryProvider)
-                              .saveWorkSchedule(
-                                WorkSchedule(
-                                  workDays: workSchedule.workDays,
-                                  startHour: workSchedule.startHour,
-                                  startMinute: workSchedule.startMinute,
-                                  endHour: nextEnd,
-                                  endMinute: 0,
-                                ),
-                              );
-                        },
+                        icon: const Icon(Icons.tune_rounded, size: 18),
+                        label: Text(
+                          strings.isPt
+                              ? 'Editar Dias e Horários'
+                              : 'Edit Workdays & Hours',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        onPressed: () => WorkScheduleScreen.open(
+                          context,
+                          initialSchedule: workSchedule,
+                        ),
                       ),
                     ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
           ),
         ),
@@ -365,7 +395,9 @@ class SettingsScreen extends ConsumerWidget {
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: LinearProgressIndicator(),
                   ),
-                  error: (e, _) => Text('Error: $e'),
+                  error: (e, _) => Text(
+                    strings.isPt ? 'Erro: $e' : 'Error: $e',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -520,34 +552,6 @@ class SettingsScreen extends ConsumerWidget {
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    onPressed: () async {
-                      HapticFeedback.mediumImpact();
-                      await ref.read(demoSeedServiceProvider).resetAndSeed();
-                      ref.invalidate(eventTypesStreamProvider);
-                      ref.invalidate(entitiesStreamProvider);
-                      ref.invalidate(protocolEnrollmentsStreamProvider);
-                      ref.invalidate(appointmentsStreamProvider);
-                      ref.invalidate(calendarConflictsProvider);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(strings.demoResetSuccess)),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.restore_rounded),
-                    label: Text(strings.resetDemoButton),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
                       foregroundColor: SyncroColors.coralAlert,
                       side: BorderSide(
                         color: SyncroColors.coralAlert.withValues(alpha: 0.55),
@@ -615,9 +619,9 @@ class SettingsScreen extends ConsumerWidget {
                           );
                         }
                       } catch (_) {}
-                      await ref
-                          .read(demoSeedServiceProvider)
-                          .clearToCleanSlate();
+                      final repo = ref.read(schedulingRepositoryProvider);
+                      await repo.clearAllData();
+                      await repo.saveWorkSchedule(const WorkSchedule());
                       ref.invalidate(eventTypesStreamProvider);
                       ref.invalidate(entitiesStreamProvider);
                       ref.invalidate(protocolEnrollmentsStreamProvider);
@@ -709,6 +713,8 @@ class SettingsScreen extends ConsumerWidget {
                     HapticFeedback.lightImpact();
                     final repo = ref.read(schedulingRepositoryProvider);
                     final backupService = ref.read(backupServiceProvider);
+                    final backupFileService =
+                        ref.read(backupFileServiceProvider);
                     final json = await backupService.exportBackupJson(repo);
                     if (context.mounted) {
                       _showExportDialog(
@@ -717,8 +723,10 @@ class SettingsScreen extends ConsumerWidget {
                         content: json,
                         filename:
                             'syncro_backup_${DateTime.now().millisecondsSinceEpoch}.json',
+                        mimeType: 'application/json',
                         strings: strings,
                         backupService: backupService,
+                        backupFileService: backupFileService,
                       );
                     }
                   },
@@ -735,6 +743,8 @@ class SettingsScreen extends ConsumerWidget {
                     HapticFeedback.lightImpact();
                     final repo = ref.read(schedulingRepositoryProvider);
                     final backupService = ref.read(backupServiceProvider);
+                    final backupFileService =
+                        ref.read(backupFileServiceProvider);
                     final ics = await backupService.exportIcs(repo);
                     if (context.mounted) {
                       _showExportDialog(
@@ -743,8 +753,10 @@ class SettingsScreen extends ConsumerWidget {
                         content: ics,
                         filename:
                             'syncro_calendar_${DateTime.now().millisecondsSinceEpoch}.ics',
+                        mimeType: 'text/calendar',
                         strings: strings,
                         backupService: backupService,
+                        backupFileService: backupFileService,
                       );
                     }
                   },
@@ -1073,8 +1085,10 @@ Future<void> _showExportDialog(
   required String title,
   required String content,
   required String filename,
+  required String mimeType,
   required AppStrings strings,
   required BackupService backupService,
+  required BackupFileService backupFileService,
 }) async {
   final isDark = Theme.of(context).brightness == Brightness.dark;
   return showDialog<void>(
@@ -1102,7 +1116,7 @@ Future<void> _showExportDialog(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${content.length} characters • $filename',
+              '${content.length} ${strings.isPt ? "caracteres" : "characters"} • $filename',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 10),
@@ -1125,6 +1139,104 @@ Future<void> _showExportDialog(
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  icon: const Icon(Icons.save_alt_rounded, size: 16),
+                  label: Text(strings.isPt ? 'Salvar Arquivo' : 'Save File'),
+                  onPressed: () async {
+                    try {
+                      final saved = await backupFileService.saveDocument(
+                        filename: filename,
+                        mimeType: mimeType,
+                        content: content,
+                        fallbackBackupService: backupService,
+                      );
+                      if (saved == null) return;
+                      if (context.mounted) {
+                        Navigator.of(dialogCtx).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              strings.isPt
+                                  ? 'Salvo: ${saved.displayName}'
+                                  : 'Saved: ${saved.displayName}',
+                            ),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              strings.isPt
+                                  ? 'Erro ao salvar: $e'
+                                  : 'Save error: $e',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.share_rounded, size: 16),
+                  label: Text(strings.isPt ? 'Compartilhar' : 'Share'),
+                  onPressed: () async {
+                    try {
+                      final shared = await backupFileService.shareDocument(
+                        filename: filename,
+                        mimeType: mimeType,
+                        content: content,
+                        subject: filename,
+                      );
+                      if (shared) {
+                        if (dialogCtx.mounted) {
+                          Navigator.of(dialogCtx).pop();
+                        }
+                        return;
+                      }
+                      await Clipboard.setData(ClipboardData(text: content));
+                      if (context.mounted) {
+                        Navigator.of(dialogCtx).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(strings.copiedToClipboard)),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              strings.isPt
+                                  ? 'Erro ao compartilhar: $e'
+                                  : 'Share error: $e',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: Text(strings.isPt ? 'Copiar' : 'Copy'),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: content));
+                    if (context.mounted) {
+                      Navigator.of(dialogCtx).pop();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(strings.copiedToClipboard)),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -1132,41 +1244,6 @@ Future<void> _showExportDialog(
         TextButton(
           onPressed: () => Navigator.of(dialogCtx).pop(),
           child: Text(strings.cancelAction),
-        ),
-        FilledButton.tonalIcon(
-          icon: const Icon(Icons.copy_rounded, size: 16),
-          label: Text(strings.copiedToClipboard.split('!').first),
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: content));
-            if (context.mounted) {
-              Navigator.of(dialogCtx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(strings.copiedToClipboard)),
-              );
-            }
-          },
-        ),
-        FilledButton.icon(
-          icon: const Icon(Icons.save_alt_rounded, size: 16),
-          label: const Text('Save File'),
-          onPressed: () async {
-            try {
-              final file =
-                  await backupService.saveExportToFile(content, filename);
-              if (context.mounted) {
-                Navigator.of(dialogCtx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Saved to ${file.path}')),
-                );
-              }
-            } catch (e) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Save error: $e')),
-                );
-              }
-            }
-          },
         ),
       ],
     ),
@@ -1180,6 +1257,7 @@ Future<void> _showImportDialog(
 }) async {
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final textController = TextEditingController();
+  String? pickedFileName;
 
   return showDialog<void>(
     context: context,
@@ -1216,16 +1294,90 @@ Future<void> _showImportDialog(
                 ),
               ),
               const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  icon: const Icon(Icons.folder_open_rounded, size: 18),
+                  label: Text(
+                    strings.isPt
+                        ? 'Escolher Arquivo (.json / .ics)'
+                        : 'Choose File (.json / .ics)',
+                  ),
+                  onPressed: () async {
+                    try {
+                      final picked = await ref
+                          .read(backupFileServiceProvider)
+                          .openDocument();
+                      if (picked == null) return;
+                      setState(() {
+                        textController.text = picked.content;
+                        pickedFileName = picked.displayName;
+                      });
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('${strings.importErrorBanner} $e'),
+                            backgroundColor: SyncroColors.coralAlert,
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ),
+              if (pickedFileName != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: SyncroColors.clinicalEmerald.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color:
+                          SyncroColors.clinicalEmerald.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.description_outlined,
+                        size: 15,
+                        color: SyncroColors.clinicalEmerald,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          pickedFileName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: SyncroColors.clinicalEmerald,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
               TextField(
                 controller: textController,
-                maxLines: 6,
+                maxLines: 5,
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
                 decoration: InputDecoration(
                   hintText: '{\n  "version": 1,\n  "workSchedule": ...\n}',
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10)),
                   suffixIcon: IconButton(
-                    tooltip: 'Paste from Clipboard',
+                    tooltip: strings.isPt
+                        ? 'Colar da Área de Transferência'
+                        : 'Paste from Clipboard',
                     icon: const Icon(Icons.content_paste_rounded),
                     onPressed: () async {
                       final data =
@@ -1233,6 +1385,7 @@ Future<void> _showImportDialog(
                       if (data?.text != null) {
                         setState(() {
                           textController.text = data!.text!;
+                          pickedFileName = null;
                         });
                       }
                     },
@@ -1258,7 +1411,64 @@ Future<void> _showImportDialog(
               try {
                 final repo = ref.read(schedulingRepositoryProvider);
                 final backupService = ref.read(backupServiceProvider);
-                final summary = await backupService.importBackupJson(repo, raw);
+                final isIcs = raw.startsWith('BEGIN:VCALENDAR') ||
+                    (pickedFileName?.toLowerCase().endsWith('.ics') ?? false);
+
+                late final String feedbackMessage;
+                if (isIcs) {
+                  var eventTypes = await repo.getAllEventTypes();
+                  var entities = await repo.getAllEntities();
+                  String defaultEventTypeId;
+                  if (eventTypes.isEmpty) {
+                    defaultEventTypeId =
+                        'et_ics_${DateTime.now().millisecondsSinceEpoch}';
+                    await repo.upsertEventType(
+                      EventType(
+                        id: defaultEventTypeId,
+                        name: strings.isPt ? 'Geral' : 'General',
+                        code: 'GEN',
+                        minDuration: const Duration(minutes: 60),
+                        maxDuration: const Duration(minutes: 60),
+                      ),
+                    );
+                  } else {
+                    defaultEventTypeId = eventTypes.first.id;
+                  }
+
+                  String defaultEntityId;
+                  if (entities.isEmpty) {
+                    defaultEntityId =
+                        'ent_ics_${DateTime.now().millisecondsSinceEpoch}';
+                    await repo.upsertEntity(
+                      Entity(
+                        id: defaultEntityId,
+                        name: strings.isPt
+                            ? 'Calendário Importado'
+                            : 'Imported Calendar',
+                        defaultEventTypeId: defaultEventTypeId,
+                      ),
+                    );
+                  } else {
+                    defaultEntityId = entities.first.id;
+                  }
+
+                  final imported = await backupService.importIcs(
+                    repo,
+                    raw,
+                    defaultEventTypeId: defaultEventTypeId,
+                    defaultEntityId: defaultEntityId,
+                  );
+                  feedbackMessage = strings.isPt
+                      ? '${imported.length} evento(s) importado(s) do .ics!'
+                      : 'Imported ${imported.length} event(s) from .ics!';
+                } else {
+                  final summary =
+                      await backupService.importBackupJson(repo, raw);
+                  ref.invalidate(preferencesHydrationProvider);
+                  feedbackMessage = strings.isPt
+                      ? '${strings.importSuccessBanner} (${summary.eventTypesCount} grupos, ${summary.entitiesCount} pessoas, ${summary.appointmentsCount} eventos)'
+                      : '${strings.importSuccessBanner} (${summary.eventTypesCount} groups, ${summary.entitiesCount} people, ${summary.appointmentsCount} events)';
+                }
 
                 ref.invalidate(workScheduleStreamProvider);
                 ref.invalidate(eventTypesStreamProvider);
@@ -1270,11 +1480,7 @@ Future<void> _showImportDialog(
                 if (context.mounted) {
                   Navigator.of(dialogCtx).pop();
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '${strings.importSuccessBanner} (${summary.eventTypesCount} types, ${summary.entitiesCount} entities, ${summary.appointmentsCount} apts)',
-                      ),
-                    ),
+                    SnackBar(content: Text(feedbackMessage)),
                   );
                 }
               } catch (e) {
@@ -1288,7 +1494,7 @@ Future<void> _showImportDialog(
                 }
               }
             },
-            child: Text(strings.importJsonLabel),
+            child: Text(strings.pasteAndImportAction),
           ),
         ],
       ),
@@ -1355,6 +1561,8 @@ Future<void> _showCustomTemplateDialog(
                     '{date}',
                     '{time}',
                     '{visit}',
+                    '{location}',
+                    '{notes}',
                   ])
                     ActionChip(
                       label: Text(

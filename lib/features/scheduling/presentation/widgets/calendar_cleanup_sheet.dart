@@ -3,7 +3,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/syncro_theme.dart';
@@ -516,8 +515,8 @@ class _CalendarCleanupSheetState extends ConsumerState<CalendarCleanupSheet> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  DateFormat('EEE, MMM d yyyy • HH:mm')
-                                      .format(evt.timeRange.start),
+                                  '${strings.formatShortDate(evt.timeRange.start)} • '
+                                  '${strings.formatTime(evt.timeRange.start)}',
                                   style: const TextStyle(fontSize: 11),
                                 ),
                               ),

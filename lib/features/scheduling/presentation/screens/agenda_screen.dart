@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/l10n/app_strings.dart';
@@ -134,6 +133,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
           timeRange: evt.timeRange,
           status: AppointmentStatus.confirmed,
           externalCalendarEventId: evt.externalEventId ?? 'google_cal',
+          location: evt.location,
         ),
     ];
 
@@ -165,11 +165,15 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
             final email = (entity?.email ?? '').toLowerCase();
             final etName = (et?.name ?? '').toLowerCase();
             final etCode = (et?.effectiveCode ?? '').toLowerCase();
+            final location = (apt.location ?? '').toLowerCase();
+            final notes = (apt.notes ?? '').toLowerCase();
             return title.contains(trimmedQuery) ||
                 phone.contains(trimmedQuery) ||
                 email.contains(trimmedQuery) ||
                 etName.contains(trimmedQuery) ||
-                etCode.contains(trimmedQuery);
+                etCode.contains(trimmedQuery) ||
+                location.contains(trimmedQuery) ||
+                notes.contains(trimmedQuery);
           }).toList();
 
     // Distinct calendar dates for the interactive horizontal date ribbon,
@@ -529,13 +533,57 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                           )
                         : null,
                     hintText: strings.isPt
-                        ? 'Buscar evento, pessoa ou grupo...'
-                        : 'Search event, person, or group...',
+                        ? 'Buscar evento, pessoa, local ou nota...'
+                        : 'Search event, person, location, or note...',
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                 ),
+                if (trimmedQuery.isNotEmpty ||
+                    _selectedEventTypeId != null ||
+                    _selectedStatusFilter != null ||
+                    _selectedDateFilter != null) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          strings.isPt
+                              ? '${filtered.length} de ${allAppointments.length} compromissos'
+                              : '${filtered.length} of ${allAppointments.length} events',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        icon:
+                            const Icon(Icons.filter_alt_off_rounded, size: 15),
+                        label: Text(
+                          strings.isPt ? 'Limpar filtros' : 'Clear filters',
+                        ),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          _applyFilter(() {
+                            _searchQuery = '';
+                            _selectedEventTypeId = null;
+                            _selectedStatusFilter = null;
+                            _selectedDateFilter = null;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
 
                 // 3. Category Filter Strip
@@ -589,7 +637,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                                 return _DateRibbonChip(
                                   topText: strings.isPt ? 'VER' : 'VIEW',
                                   middleText: strings.isPt ? 'Tudo' : 'All',
-                                  bottomText: '${filteredByType.length}',
+                                  bottomText: '${filteredBySearch.length}',
                                   isSelected: isAllSelected,
                                   dotColors: const [
                                     SyncroColors.electricIndigo,
@@ -611,7 +659,8 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                                     .weekdayName(date.weekday, short: true)
                                     .toUpperCase(),
                                 middleText: '${date.day}',
-                                bottomText: DateFormat('MMM').format(date),
+                                bottomText:
+                                    strings.monthName(date.month, short: true),
                                 isSelected: isSelected,
                                 dotColors: dots,
                                 onTap: () => _applyFilter(() {
@@ -1528,6 +1577,71 @@ class _TimelineAppointmentRow extends StatelessWidget {
                         fontWeight: FontWeight.w500,
                       ),
                 ),
+                if (appointment.location != null &&
+                    appointment.location!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_outlined,
+                        size: 13,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          appointment.location!.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    fontSize: 11.5,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (appointment.notes != null &&
+                    appointment.notes!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1.5),
+                        child: Icon(
+                          Icons.notes_rounded,
+                          size: 13,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant
+                              .withValues(alpha: 0.8),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          appointment.notes!.trim(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    fontSize: 11.5,
+                                    fontStyle: FontStyle.italic,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant
+                                        .withValues(alpha: 0.9),
+                                  ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -2275,8 +2389,11 @@ class _GlassWeekMatrix extends StatelessWidget {
     final weekEnd = weekStart.add(const Duration(days: 6));
     final weekDays = List.generate(7, (i) => weekStart.add(Duration(days: i)));
 
-    final rangeText =
-        '${DateFormat("d MMM").format(weekStart)} – ${DateFormat("d MMM yyyy").format(weekEnd)}';
+    final rangeText = strings.isPt
+        ? '${weekStart.day} ${strings.monthName(weekStart.month, short: true)} – '
+            '${weekEnd.day} ${strings.monthName(weekEnd.month, short: true)} ${weekEnd.year}'
+        : '${weekStart.day} ${strings.monthName(weekStart.month, short: true)} – '
+            '${weekEnd.day} ${strings.monthName(weekEnd.month, short: true)} ${weekEnd.year}';
 
     return GlassContainer(
       borderRadius: 24,

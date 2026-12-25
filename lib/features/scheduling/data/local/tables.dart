@@ -151,6 +151,8 @@ class AppointmentsTable extends Table {
   TextColumn get protocolEnrollmentId =>
       text().nullable().references(ProtocolEnrollmentsTable, #id)();
   TextColumn get externalCalendarEventId => text().nullable()();
+  TextColumn get location => text().nullable()();
+  TextColumn get notes => text().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};

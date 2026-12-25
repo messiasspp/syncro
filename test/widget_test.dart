@@ -7,7 +7,7 @@ import 'package:syncro/main.dart';
 
 void main() {
   testWidgets(
-      'SyncroApp renders 5-tab UI, seeds demo data, and toggles EN/PT-BR localization in Settings',
+      'SyncroApp renders 5-tab UI cleanly with empty state and toggles EN/PT-BR localization in Settings',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -30,10 +30,9 @@ void main() {
     expect(find.text('Scheduler'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
 
-    // 2. Verify Agenda Tab shows seeded filter chips & summary stats
-    expect(find.text('Friends Zone'), findsWidgets);
-    expect(find.text('Mounjaro Clinical Study'), findsWidgets);
-    expect(find.text('49'), findsWidgets);
+    // 2. Verify Agenda Tab starts clean with zero mockup appointments
+    expect(find.text('No appointments found for this filter.'), findsOneWidget);
+    expect(find.text('Friends Zone'), findsNothing);
 
     // 3. Navigate to Groups tab
     await tester.tap(find.text('Groups'));
@@ -42,6 +41,7 @@ void main() {
       find.text('Groups & Scheduling Rules'),
       findsOneWidget,
     );
+    expect(find.text('No groups yet'), findsOneWidget);
 
     // 4. Navigate to People tab
     await tester.tap(find.text('People'));
@@ -50,7 +50,7 @@ void main() {
       find.text('People, Friends & Patients'),
       findsOneWidget,
     );
-    expect(find.text('Mendy'), findsWidgets);
+    expect(find.text('No people yet'), findsOneWidget);
 
     // 5. Navigate to Scheduler tab
     await tester.tap(find.text('Scheduler'));

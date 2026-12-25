@@ -17,6 +17,8 @@ class Appointment {
   final int? visitIndex;
   final String? protocolEnrollmentId;
   final String? externalCalendarEventId;
+  final String? location;
+  final String? notes;
 
   const Appointment({
     required this.id,
@@ -27,6 +29,8 @@ class Appointment {
     this.visitIndex,
     this.protocolEnrollmentId,
     this.externalCalendarEventId,
+    this.location,
+    this.notes,
   });
 
   Appointment copyWith({
@@ -39,6 +43,10 @@ class Appointment {
     String? protocolEnrollmentId,
     String? externalCalendarEventId,
     bool clearExternalCalendarEventId = false,
+    String? location,
+    bool clearLocation = false,
+    String? notes,
+    bool clearNotes = false,
   }) {
     return Appointment(
       id: id ?? this.id,
@@ -51,6 +59,8 @@ class Appointment {
       externalCalendarEventId: clearExternalCalendarEventId
           ? null
           : (externalCalendarEventId ?? this.externalCalendarEventId),
+      location: clearLocation ? null : (location ?? this.location),
+      notes: clearNotes ? null : (notes ?? this.notes),
     );
   }
 }

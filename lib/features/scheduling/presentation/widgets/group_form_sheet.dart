@@ -394,7 +394,9 @@ class _GroupFormSheetState extends ConsumerState<GroupFormSheet> {
                                     ),
                                     labelText:
                                         isPt ? 'Nome do Grupo' : 'Group Name',
-                                    hintText: 'Mounjaro Clinical Study',
+                                    hintText: isPt
+                                        ? 'Ex: Consultas, Terapia, Amigos'
+                                        : 'e.g. Consultations, Therapy, Friends',
                                   ),
                                 ),
                               ),
@@ -412,7 +414,7 @@ class _GroupFormSheetState extends ConsumerState<GroupFormSheet> {
                                   decoration: InputDecoration(
                                     labelText:
                                         isPt ? 'Código (4)' : 'Code (Max 4)',
-                                    hintText: 'MCS',
+                                    hintText: 'CON',
                                   ),
                                 ),
                               ),

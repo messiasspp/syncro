@@ -37,11 +37,20 @@ class AppDatabase extends GeneratedDatabase {
           await _createSchema();
         },
         beforeOpen: (details) async {
-          try {
-            await customStatement(
-              "ALTER TABLE event_types ADD COLUMN code TEXT NOT NULL DEFAULT ''",
-            );
-          } catch (_) {}
+          for (final stmt in const [
+            "ALTER TABLE event_types ADD COLUMN code TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE work_schedules ADD COLUMN custom_day_windows_json TEXT NOT NULL DEFAULT '[]'",
+            "ALTER TABLE work_schedules ADD COLUMN waking_hour INTEGER NOT NULL DEFAULT 7",
+            "ALTER TABLE work_schedules ADD COLUMN waking_minute INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE work_schedules ADD COLUMN sleep_hour INTEGER NOT NULL DEFAULT 23",
+            "ALTER TABLE work_schedules ADD COLUMN sleep_minute INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE appointments ADD COLUMN location TEXT",
+            "ALTER TABLE appointments ADD COLUMN notes TEXT",
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (_) {}
+          }
           await customStatement('''
             CREATE TABLE IF NOT EXISTS app_preferences (
               key TEXT PRIMARY KEY NOT NULL,
@@ -60,7 +69,12 @@ class AppDatabase extends GeneratedDatabase {
         start_hour INTEGER NOT NULL DEFAULT 8,
         start_minute INTEGER NOT NULL DEFAULT 0,
         end_hour INTEGER NOT NULL DEFAULT 18,
-        end_minute INTEGER NOT NULL DEFAULT 0
+        end_minute INTEGER NOT NULL DEFAULT 0,
+        custom_day_windows_json TEXT NOT NULL DEFAULT '[]',
+        waking_hour INTEGER NOT NULL DEFAULT 7,
+        waking_minute INTEGER NOT NULL DEFAULT 0,
+        sleep_hour INTEGER NOT NULL DEFAULT 23,
+        sleep_minute INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -115,7 +129,9 @@ class AppDatabase extends GeneratedDatabase {
         status TEXT NOT NULL DEFAULT 'suggested',
         visit_index INTEGER,
         protocol_enrollment_id TEXT REFERENCES protocol_enrollments(id),
-        external_calendar_event_id TEXT
+        external_calendar_event_id TEXT,
+        location TEXT,
+        notes TEXT
       )
     ''');
 
@@ -181,14 +197,22 @@ class AppDatabase extends GeneratedDatabase {
   Future<void> saveWorkSchedule(WorkSchedule schedule) async {
     await customStatement(
       '''
-      INSERT INTO work_schedules (id, work_days_json, start_hour, start_minute, end_hour, end_minute)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO work_schedules (
+        id, work_days_json, start_hour, start_minute, end_hour, end_minute,
+        custom_day_windows_json, waking_hour, waking_minute, sleep_hour, sleep_minute
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         work_days_json = excluded.work_days_json,
         start_hour = excluded.start_hour,
         start_minute = excluded.start_minute,
         end_hour = excluded.end_hour,
-        end_minute = excluded.end_minute
+        end_minute = excluded.end_minute,
+        custom_day_windows_json = excluded.custom_day_windows_json,
+        waking_hour = excluded.waking_hour,
+        waking_minute = excluded.waking_minute,
+        sleep_hour = excluded.sleep_hour,
+        sleep_minute = excluded.sleep_minute
       ''',
       [
         'default',
@@ -197,18 +221,29 @@ class AppDatabase extends GeneratedDatabase {
         schedule.startMinute,
         schedule.endHour,
         schedule.endMinute,
+        DayTimeWindowListConverter.encode(schedule.customDayWindows),
+        schedule.wakingHour,
+        schedule.wakingMinute,
+        schedule.sleepHour,
+        schedule.sleepMinute,
       ],
     );
     _emitTableChange('work_schedules');
   }
 
   WorkSchedule _mapRowToWorkSchedule(QueryRow row) {
+    final rawCustom = row.readNullable<String>('custom_day_windows_json') ?? '[]';
     return WorkSchedule(
       workDays: WorkDaysSetConverter.decode(row.read<String>('work_days_json')),
       startHour: row.read<int>('start_hour'),
       startMinute: row.read<int>('start_minute'),
       endHour: row.read<int>('end_hour'),
       endMinute: row.read<int>('end_minute'),
+      customDayWindows: DayTimeWindowListConverter.decode(rawCustom),
+      wakingHour: row.readNullable<int>('waking_hour') ?? 7,
+      wakingMinute: row.readNullable<int>('waking_minute') ?? 0,
+      sleepHour: row.readNullable<int>('sleep_hour') ?? 23,
+      sleepMinute: row.readNullable<int>('sleep_minute') ?? 0,
     );
   }
 
@@ -542,8 +577,9 @@ class AppDatabase extends GeneratedDatabase {
       '''
       INSERT INTO appointments (
         id, entity_id, event_type_id, start_epoch_ms, end_epoch_ms,
-        status, visit_index, protocol_enrollment_id, external_calendar_event_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        status, visit_index, protocol_enrollment_id, external_calendar_event_id,
+        location, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         entity_id = excluded.entity_id,
         event_type_id = excluded.event_type_id,
@@ -552,7 +588,9 @@ class AppDatabase extends GeneratedDatabase {
         status = excluded.status,
         visit_index = excluded.visit_index,
         protocol_enrollment_id = excluded.protocol_enrollment_id,
-        external_calendar_event_id = excluded.external_calendar_event_id
+        external_calendar_event_id = excluded.external_calendar_event_id,
+        location = excluded.location,
+        notes = excluded.notes
       ''',
       [
         appointment.id,
@@ -564,6 +602,8 @@ class AppDatabase extends GeneratedDatabase {
         appointment.visitIndex,
         appointment.protocolEnrollmentId,
         appointment.externalCalendarEventId,
+        appointment.location,
+        appointment.notes,
       ],
     );
   }
@@ -598,6 +638,8 @@ class AppDatabase extends GeneratedDatabase {
       protocolEnrollmentId: row.readNullable<String>('protocol_enrollment_id'),
       externalCalendarEventId:
           row.readNullable<String>('external_calendar_event_id'),
+      location: row.readNullable<String>('location'),
+      notes: row.readNullable<String>('notes'),
     );
   }
 

@@ -284,6 +284,7 @@ class GoogleCloudCalendarService {
           calendarId: calendarId,
           title: item.summary ?? 'Busy',
           description: item.description,
+          location: item.location,
           timeRange: TimeRange(start: localStart, end: localEnd),
         ),
       );
@@ -327,6 +328,7 @@ class GoogleCloudCalendarService {
     final gEvent = gcal.Event(
       summary: event.title,
       description: event.description,
+      location: event.location,
       start: gcal.EventDateTime(dateTime: event.timeRange.start.toUtc()),
       end: gcal.EventDateTime(dateTime: event.timeRange.end.toUtc()),
       reminders: gcal.EventReminders(

@@ -7,6 +7,7 @@ import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipData
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -19,13 +20,16 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.ContactsContract
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -34,10 +38,15 @@ class MainActivity : FlutterActivity() {
         private const val NOTIFICATION_PERMISSION_REQ_CODE = 1002
         private const val CONTACT_PERMISSION_REQ_CODE = 1004
         private const val PICK_CONTACT_REQ_CODE = 1005
+        private const val CREATE_DOCUMENT_REQ_CODE = 1006
+        private const val OPEN_DOCUMENT_REQ_CODE = 1007
     }
 
     private var pendingContactResult: MethodChannel.Result? = null
     private var pendingNotificationResult: MethodChannel.Result? = null
+    private var pendingSaveContent: String? = null
+    private var pendingSaveResult: MethodChannel.Result? = null
+    private var pendingOpenResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -118,6 +127,85 @@ class MainActivity : FlutterActivity() {
                                 this,
                                 arrayOf(Manifest.permission.READ_CONTACTS),
                                 CONTACT_PERMISSION_REQ_CODE
+                            )
+                        }
+                    }
+                    "saveDocument" -> {
+                        val filename = call.argument<String>("filename") ?: "syncro_backup.json"
+                        val mimeType = call.argument<String>("mimeType") ?: "application/json"
+                        val content = call.argument<String>("content") ?: ""
+                        pendingSaveResult?.success(null)
+                        pendingSaveResult = result
+                        pendingSaveContent = content
+                        try {
+                            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = mimeType
+                                putExtra(Intent.EXTRA_TITLE, filename)
+                            }
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, CREATE_DOCUMENT_REQ_CODE)
+                        } catch (e: Exception) {
+                            val res = pendingSaveResult
+                            pendingSaveResult = null
+                            pendingSaveContent = null
+                            res?.error(
+                                "SAVE_DOC_UNAVAILABLE",
+                                e.message ?: "Unable to open Save dialog",
+                                null
+                            )
+                        }
+                    }
+                    "openDocument" -> {
+                        pendingOpenResult?.success(null)
+                        pendingOpenResult = result
+                        try {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                            }
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, OPEN_DOCUMENT_REQ_CODE)
+                        } catch (e: Exception) {
+                            val res = pendingOpenResult
+                            pendingOpenResult = null
+                            res?.error(
+                                "OPEN_DOC_UNAVAILABLE",
+                                e.message ?: "Unable to open File picker",
+                                null
+                            )
+                        }
+                    }
+                    "shareDocument" -> {
+                        val filename = call.argument<String>("filename") ?: "syncro_backup.json"
+                        val mimeType = call.argument<String>("mimeType") ?: "application/json"
+                        val content = call.argument<String>("content") ?: ""
+                        val subject = call.argument<String>("subject") ?: filename
+                        try {
+                            val exportDir = File(cacheDir, "exports").apply { mkdirs() }
+                            val file = File(exportDir, filename)
+                            file.writeText(content, Charsets.UTF_8)
+                            val uri = FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                file
+                            )
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = mimeType
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                                clipData = ClipData.newRawUri(filename, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            val chooser = Intent.createChooser(sendIntent, subject)
+                            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            startActivity(chooser)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error(
+                                "SHARE_DOC_ERROR",
+                                e.message ?: "Unable to share file",
+                                null
                             )
                         }
                     }
@@ -371,7 +459,82 @@ class MainActivity : FlutterActivity() {
             } else {
                 res?.success(extractContactDetails(data.data!!))
             }
+        } else if (requestCode == CREATE_DOCUMENT_REQ_CODE) {
+            val res = pendingSaveResult
+            val content = pendingSaveContent
+            pendingSaveResult = null
+            pendingSaveContent = null
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null || content == null) {
+                res?.success(null)
+                return
+            }
+            try {
+                val stream = contentResolver.openOutputStream(uri, "wt")
+                    ?: contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Unable to open output stream for $uri")
+                stream.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                res?.success(
+                    mapOf(
+                        "displayName" to resolveDisplayName(uri),
+                        "uri" to uri.toString()
+                    )
+                )
+            } catch (e: Exception) {
+                res?.error(
+                    "SAVE_DOC_FAILED",
+                    e.message ?: "Failed writing backup document",
+                    null
+                )
+            }
+        } else if (requestCode == OPEN_DOCUMENT_REQ_CODE) {
+            val res = pendingOpenResult
+            pendingOpenResult = null
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                res?.success(null)
+                return
+            }
+            try {
+                val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?: throw IllegalStateException("Unable to read selected file")
+                res?.success(
+                    mapOf(
+                        "content" to text,
+                        "displayName" to resolveDisplayName(uri)
+                    )
+                )
+            } catch (e: Exception) {
+                res?.error(
+                    "OPEN_DOC_FAILED",
+                    e.message ?: "Failed reading selected file",
+                    null
+                )
+            }
         }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)?.trim()
+                        if (!name.isNullOrEmpty()) return name
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return uri.lastPathSegment?.trim()?.takeIf { it.isNotEmpty() } ?: "syncro_backup"
     }
 
     private fun extractContactDetails(contactUri: Uri): Map<String, String?> {

@@ -309,6 +309,7 @@ class NativeDeviceCalendarClient implements CalendarClient {
             calendarId: calendarId,
             title: evt.title ?? 'Busy',
             description: evt.description,
+            location: evt.location,
             timeRange: TimeRange(
               start: DateTime.fromMillisecondsSinceEpoch(
                 start.millisecondsSinceEpoch,
@@ -403,6 +404,7 @@ class NativeDeviceCalendarClient implements CalendarClient {
         eventId: targetEventId,
         title: event.title,
         description: event.description,
+        location: event.location,
         start: tz.TZDateTime.from(event.timeRange.start, location),
         end: tz.TZDateTime.from(event.timeRange.end, location),
         reminders: [

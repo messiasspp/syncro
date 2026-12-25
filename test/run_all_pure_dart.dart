@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:syncro/features/scheduling/data/calendar/calendar_client.dart';
 import 'package:syncro/features/scheduling/data/repositories/scheduling_repository.dart';
-import 'package:syncro/features/scheduling/data/seed/demo_seed_service.dart';
+import 'helpers/demo_seed_fixture.dart';
 import 'package:syncro/features/scheduling/domain/models/entity.dart';
 import 'package:syncro/features/scheduling/domain/models/event_type.dart';
 import 'package:syncro/features/scheduling/domain/models/external_calendar.dart';

@@ -3,7 +3,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/services/local_notification_service.dart';
@@ -14,6 +13,8 @@ import '../../domain/models/event_type.dart';
 import '../../domain/models/time_range.dart';
 import '../providers/scheduling_providers.dart';
 import 'confirmation_sheet.dart';
+import 'group_form_sheet.dart';
+import 'person_form_sheet.dart';
 
 /// Fast manual Quick-Create Event bottom sheet triggered from Agenda `+` FAB.
 /// Lets the user choose a Group, Primary + Additional People, Date, Start Time,
@@ -53,14 +54,17 @@ class _QuickCreateEventSheetState
   String? _selectedEventTypeId;
   String? _primaryEntityId;
   final Set<String> _additionalEntityIds = <String>{};
+  final List<Entity> _createdEntities = [];
+  final List<EventType> _createdEventTypes = [];
   late DateTime _selectedDate;
   late TimeOfDay _selectedTime;
   int _durationMinutes = 60;
+  final TextEditingController _locationCtrl = TextEditingController();
+  final TextEditingController _notesCtrl = TextEditingController();
 
   bool _isCheckingConflicts = false;
   bool _isSaving = false;
   List<TimeRange> _conflictingBusySlots = const [];
-  bool _initializedDefaults = false;
 
   @override
   void initState() {
@@ -73,6 +77,45 @@ class _QuickCreateEventSheetState
     _selectedDate = DateTime(initial.year, initial.month, initial.day);
     _selectedTime = TimeOfDay(hour: initial.hour, minute: 0);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkConflicts());
+  }
+
+  @override
+  void dispose() {
+    _locationCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createPersonInline(List<EventType> eventTypes) async {
+    final created = await PersonFormSheet.show(
+      context,
+      initialEventTypes: eventTypes,
+    );
+    if (created != null && mounted) {
+      setState(() {
+        _createdEntities.removeWhere((e) => e.id == created.id);
+        _createdEntities.add(created);
+        _primaryEntityId = created.id;
+        _additionalEntityIds.remove(created.id);
+        _selectedEventTypeId ??= created.defaultEventTypeId;
+      });
+    }
+  }
+
+  Future<void> _createGroupInline() async {
+    final created = await GroupFormSheet.show(context);
+    if (created != null && mounted) {
+      setState(() {
+        _createdEventTypes.removeWhere((et) => et.id == created.id);
+        _createdEventTypes.add(created);
+        _selectedEventTypeId = created.id;
+        final dur = created.minDuration.inMinutes;
+        if (_presetDurations.contains(dur)) {
+          _durationMinutes = dur;
+        }
+      });
+      _checkConflicts();
+    }
   }
 
   TimeRange get _proposedRange {
@@ -93,9 +136,7 @@ class _QuickCreateEventSheetState
     List<EventType> eventTypes,
     List<Entity> entities,
   ) {
-    if (_initializedDefaults) return;
-    _initializedDefaults = true;
-    if (eventTypes.isNotEmpty) {
+    if (_selectedEventTypeId == null && eventTypes.isNotEmpty) {
       final firstGroup = eventTypes.first;
       _selectedEventTypeId = firstGroup.id;
       final defaultDur = firstGroup.minDuration.inMinutes;
@@ -103,11 +144,12 @@ class _QuickCreateEventSheetState
         _durationMinutes = defaultDur;
       }
     }
-    if (entities.isNotEmpty) {
+    if (_primaryEntityId == null && entities.isNotEmpty) {
       final matching = entities.where(
         (e) => e.defaultEventTypeId == _selectedEventTypeId,
       );
-      _primaryEntityId = (matching.isNotEmpty ? matching.first : entities.first).id;
+      _primaryEntityId =
+          (matching.isNotEmpty ? matching.first : entities.first).id;
     }
   }
 
@@ -188,6 +230,8 @@ class _QuickCreateEventSheetState
     final entityById = {for (final e in entities) e.id: e};
     final proposed = _proposedRange;
     final baseMicros = DateTime.now().microsecondsSinceEpoch;
+    final cleanLocation = _locationCtrl.text.trim();
+    final cleanNotes = _notesCtrl.text.trim();
 
     var syncFailed = false;
     final savedAppointments = <Appointment>[];
@@ -200,6 +244,8 @@ class _QuickCreateEventSheetState
         eventTypeId: eventTypeId,
         timeRange: proposed,
         status: AppointmentStatus.confirmed,
+        location: cleanLocation.isEmpty ? null : cleanLocation,
+        notes: cleanNotes.isEmpty ? null : cleanNotes,
       );
       await repo.upsertAppointment(apt);
       Appointment finalApt = apt;
@@ -245,10 +291,18 @@ class _QuickCreateEventSheetState
   @override
   Widget build(BuildContext context) {
     final strings = ref.watch(appStringsProvider);
-    final eventTypes =
+    final streamTypes =
         ref.watch(eventTypesStreamProvider).valueOrNull ?? const <EventType>[];
-    final entities =
+    final streamEntities =
         ref.watch(entitiesStreamProvider).valueOrNull ?? const <Entity>[];
+    final eventTypes = {
+      for (final et in streamTypes) et.id: et,
+      for (final et in _createdEventTypes) et.id: et,
+    }.values.toList();
+    final entities = {
+      for (final e in streamEntities) e.id: e,
+      for (final e in _createdEntities) e.id: e,
+    }.values.toList();
     _initDefaultsIfNeeded(eventTypes, entities);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -262,9 +316,7 @@ class _QuickCreateEventSheetState
     final otherEntities =
         entities.where((e) => e.id != _primaryEntityId).toList();
     final proposed = _proposedRange;
-    final dateText = DateFormat(
-      strings.isPt ? 'dd/MM/yyyy (EEE)' : 'EEE, MMM d, y',
-    ).format(_selectedDate);
+    final dateText = strings.formatShortDate(_selectedDate);
     final startText = strings.formatTime(proposed.start);
     final endText = strings.formatTime(proposed.end);
 
@@ -378,80 +430,142 @@ class _QuickCreateEventSheetState
 
                   if (eventTypes.isEmpty || entities.isEmpty)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      child: Text(
-                        strings.isPt
-                            ? 'Cadastre ao menos um Grupo e uma Pessoa antes de criar um evento.'
-                            : 'Create at least one Group and one Person before quick-creating an event.',
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            strings.isPt
+                                ? 'Cadastre ao menos um Grupo e uma Pessoa antes de criar um evento.'
+                                : 'Create at least one Group and one Person before quick-creating an event.',
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (eventTypes.isEmpty)
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.add_rounded, size: 17),
+                                  label: Text(strings.newEventTypeButton),
+                                  onPressed: () => _createGroupInline(),
+                                ),
+                              if (entities.isEmpty)
+                                FilledButton.tonalIcon(
+                                  icon: const Icon(
+                                    Icons.person_add_alt_1_rounded,
+                                    size: 17,
+                                  ),
+                                  label: Text(strings.newEntityButton),
+                                  onPressed: () =>
+                                      _createPersonInline(eventTypes),
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
                     )
                   else ...[
                     // Group Selector
-                    DropdownButtonFormField<String>(
-                      initialValue: _selectedEventTypeId,
-                      decoration: InputDecoration(
-                        labelText: strings.isPt ? 'Grupo' : 'Group',
-                        prefixIcon: const Icon(Icons.workspaces_rounded, size: 19),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      items: [
-                        for (final et in eventTypes)
-                          DropdownMenuItem(
-                            value: et.id,
-                            child: Text(
-                              '${et.effectiveCode} • ${et.name}',
-                              overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('qc_group_$_selectedEventTypeId'),
+                            isExpanded: true,
+                            initialValue: _selectedEventTypeId,
+                            decoration: InputDecoration(
+                              labelText: strings.isPt ? 'Grupo' : 'Group',
+                              prefixIcon:
+                                  const Icon(Icons.workspaces_rounded, size: 19),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
                             ),
+                            items: [
+                              for (final et in eventTypes)
+                                DropdownMenuItem(
+                                  value: et.id,
+                                  child: Text(
+                                    '${et.effectiveCode} • ${et.name}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (val) {
+                              if (val == null) return;
+                              final grp = eventTypes
+                                  .where((e) => e.id == val)
+                                  .firstOrNull;
+                              setState(() {
+                                _selectedEventTypeId = val;
+                                if (grp != null &&
+                                    _presetDurations
+                                        .contains(grp.minDuration.inMinutes)) {
+                                  _durationMinutes = grp.minDuration.inMinutes;
+                                }
+                              });
+                              _checkConflicts();
+                            },
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
+                          tooltip: strings.newEventTypeButton,
+                          icon: const Icon(Icons.add_rounded, size: 20),
+                          onPressed: _createGroupInline,
+                        ),
                       ],
-                      onChanged: (val) {
-                        if (val == null) return;
-                        final grp =
-                            eventTypes.where((e) => e.id == val).firstOrNull;
-                        setState(() {
-                          _selectedEventTypeId = val;
-                          if (grp != null &&
-                              _presetDurations
-                                  .contains(grp.minDuration.inMinutes)) {
-                            _durationMinutes = grp.minDuration.inMinutes;
-                          }
-                        });
-                        _checkConflicts();
-                      },
                     ),
                     const SizedBox(height: 12),
 
                     // Primary Person Selector
-                    DropdownButtonFormField<String>(
-                      initialValue: _primaryEntityId,
-                      decoration: InputDecoration(
-                        labelText: strings.isPt
-                            ? 'Pessoa Principal'
-                            : 'Primary Person',
-                        prefixIcon: const Icon(Icons.person_rounded, size: 19),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      items: [
-                        for (final person in entities)
-                          DropdownMenuItem(
-                            value: person.id,
-                            child: Text(
-                              person.name,
-                              overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('qc_person_$_primaryEntityId'),
+                            isExpanded: true,
+                            initialValue: _primaryEntityId,
+                            decoration: InputDecoration(
+                              labelText: strings.isPt
+                                  ? 'Pessoa Principal'
+                                  : 'Primary Person',
+                              prefixIcon:
+                                  const Icon(Icons.person_rounded, size: 19),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
                             ),
+                            items: [
+                              for (final person in entities)
+                                DropdownMenuItem(
+                                  value: person.id,
+                                  child: Text(
+                                    person.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (val) {
+                              if (val == null) return;
+                              setState(() {
+                                _primaryEntityId = val;
+                                _additionalEntityIds.remove(val);
+                              });
+                            },
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
+                          tooltip: strings.newEntityButton,
+                          icon: const Icon(
+                            Icons.person_add_alt_1_rounded,
+                            size: 20,
+                          ),
+                          onPressed: () => _createPersonInline(eventTypes),
+                        ),
                       ],
-                      onChanged: (val) {
-                        if (val == null) return;
-                        setState(() {
-                          _primaryEntityId = val;
-                          _additionalEntityIds.remove(val);
-                        });
-                      },
                     ),
 
                     if (otherEntities.isNotEmpty) ...[
@@ -490,6 +604,18 @@ class _QuickCreateEventSheetState
                                 });
                               },
                             ),
+                          ActionChip(
+                            avatar: const Icon(Icons.add_rounded, size: 15),
+                            label: Text(
+                              strings.newEntityButton,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _createPersonInline(eventTypes),
+                          ),
                         ],
                       ),
                     ],
@@ -584,6 +710,49 @@ class _QuickCreateEventSheetState
                             },
                           ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Location (optional)
+                    TextField(
+                      controller: _locationCtrl,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: strings.isPt
+                            ? 'Local (opcional)'
+                            : 'Location (optional)',
+                        hintText: strings.isPt
+                            ? 'Ex: Consultório, Clínica ou Google Meet'
+                            : 'e.g. Room 204, Clinic, or Meet link',
+                        prefixIcon:
+                            const Icon(Icons.location_on_outlined, size: 19),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Notes (optional)
+                    TextField(
+                      controller: _notesCtrl,
+                      minLines: 1,
+                      maxLines: 3,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: strings.isPt
+                            ? 'Observações (opcional)'
+                            : 'Notes (optional)',
+                        hintText: strings.isPt
+                            ? 'Preparo, lembretes ou detalhes...'
+                            : 'Prep steps, reminders, or details...',
+                        prefixIcon: const Icon(Icons.notes_rounded, size: 19),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 14),
 

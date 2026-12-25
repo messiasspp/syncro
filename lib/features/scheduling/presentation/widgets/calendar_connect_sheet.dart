@@ -168,12 +168,66 @@ class CalendarConnectSheet extends ConsumerWidget {
                       style: const TextStyle(fontSize: 11.5),
                     ),
                     value: showExternalInAgenda,
-                    onChanged: (v) {
+                    onChanged: (v) async {
                       HapticFeedback.selectionClick();
-                      ref
-                          .read(showExternalEventsInAgendaProvider.notifier)
-                          .state = v;
-                      ref.invalidate(externalCalendarEventsProvider);
+                      if (!v) {
+                        ref
+                            .read(showExternalEventsInAgendaProvider.notifier)
+                            .state = false;
+                        ref.invalidate(externalCalendarEventsProvider);
+                        return;
+                      }
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          title: Row(
+                            children: [
+                              const Icon(
+                                Icons.event_note_rounded,
+                                color: SyncroColors.electricIndigo,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  strings.isPt
+                                      ? 'Exibir Eventos do Calendário?'
+                                      : 'Show Calendar Events in Syncro?',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          content: Text(
+                            strings.isPt
+                                ? 'Isso exibirá seus compromissos pessoais de calendários externos diretamente na Agenda do Syncro (Timeline, Mês e Semana). A detecção de conflitos funciona mesmo com esta opção desativada.'
+                                : 'This will display your external calendar events directly inside Syncro’s Agenda (Timeline, Month & Week). Conflict detection still works even when this is off.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: Text(strings.cancelAction),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: Text(
+                                strings.isPt ? 'Sim, Exibir' : 'Yes, Show',
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed == true && context.mounted) {
+                        ref
+                            .read(showExternalEventsInAgendaProvider.notifier)
+                            .state = true;
+                        ref.invalidate(externalCalendarEventsProvider);
+                      }
                     },
                   ),
                   const SizedBox(height: 12),
@@ -327,57 +381,6 @@ class CalendarConnectSheet extends ConsumerWidget {
                               '${result.updatedAppointmentsCount} updated.',
                             ),
                           ),
-                        );
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    icon: const Icon(
-                      Icons.cleaning_services_rounded,
-                      size: 18,
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: SyncroColors.coralAlert,
-                      side: BorderSide(
-                        color: SyncroColors.coralAlert.withValues(alpha: 0.55),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    label: Text(
-                      strings.isPt
-                          ? 'Usar Apenas Minha Agenda Real (Limpar Demo)'
-                          : 'Use My Real Calendar Only (Clear Demo Data)',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    onPressed: () async {
-                      HapticFeedback.heavyImpact();
-                      try {
-                        final syncSvc = ref.read(calendarSyncServiceProvider);
-                        final audit = await syncSvc.auditSyncroCalendarData();
-                        if (audit.syncroEventsInUserCalendars.isNotEmpty) {
-                          await syncSvc.cleanSyncroCalendarData(
-                            calendarIdsToDelete: const [],
-                            eventsToDelete: audit.syncroEventsInUserCalendars,
-                          );
-                        }
-                      } catch (_) {}
-                      await ref
-                          .read(demoSeedServiceProvider)
-                          .clearToCleanSlate();
-                      ref.invalidate(eventTypesStreamProvider);
-                      ref.invalidate(entitiesStreamProvider);
-                      ref.invalidate(protocolEnrollmentsStreamProvider);
-                      ref.invalidate(appointmentsStreamProvider);
-                      ref.invalidate(externalCalendarEventsProvider);
-                      ref.invalidate(calendarConflictsProvider);
-                      if (context.mounted) {
-                        Navigator.of(context).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(strings.startFreshSuccess)),
                         );
                       }
                     },

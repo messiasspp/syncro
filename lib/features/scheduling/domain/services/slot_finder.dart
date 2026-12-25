@@ -100,9 +100,9 @@ class SlotFinder {
 
     switch (eventType.workHoursConstraint) {
       case WorkHoursConstraint.workHoursOnly:
-        final workWindow = workSchedule.getWorkWindow(date);
-        if (workWindow == null) return const [];
-        baseWindows = [workWindow];
+        final workWindows = workSchedule.getWorkWindows(date);
+        if (workWindows.isEmpty) return const [];
+        baseWindows = workWindows;
         break;
 
       case WorkHoursConstraint.outsideWorkHours:
@@ -110,12 +110,7 @@ class SlotFinder {
         break;
 
       case WorkHoursConstraint.bothFlexible:
-        baseWindows = [
-          TimeRange(
-            start: DateTime(date.year, date.month, date.day, 7, 0),
-            end: DateTime(date.year, date.month, date.day, 23, 0),
-          )
-        ];
+        baseWindows = [workSchedule.getActiveDayWindow(date)];
         break;
     }
 

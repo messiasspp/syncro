@@ -17,18 +17,21 @@ class BackupRestoreSummary {
   final int entitiesCount;
   final int protocolEnrollmentsCount;
   final int appointmentsCount;
+  final int preferencesCount;
 
   const BackupRestoreSummary({
     required this.eventTypesCount,
     required this.entitiesCount,
     required this.protocolEnrollmentsCount,
     required this.appointmentsCount,
+    this.preferencesCount = 0,
   });
 
   @override
   String toString() =>
       'BackupRestoreSummary(eventTypes: $eventTypesCount, entities: $entitiesCount, '
-      'protocols: $protocolEnrollmentsCount, appointments: $appointmentsCount)';
+      'protocols: $protocolEnrollmentsCount, appointments: $appointmentsCount, '
+      'preferences: $preferencesCount)';
 }
 
 /// Service handling full database export/import (JSON) and standard calendar (.ics / RFC 5545).
@@ -46,17 +49,25 @@ class BackupService {
     final entities = await repo.getAllEntities();
     final enrollments = await repo.getAllProtocolEnrollments();
     final appointments = await repo.getAllAppointments();
+    final preferences = await repo.getAllPreferences();
 
     final payload = {
       'version': 1,
       'app': 'Syncro',
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'preferences': preferences,
       'workSchedule': {
         'workDays': workSchedule.workDays.toList()..sort(),
         'startHour': workSchedule.startHour,
         'startMinute': workSchedule.startMinute,
         'endHour': workSchedule.endHour,
         'endMinute': workSchedule.endMinute,
+        'customDayWindows':
+            workSchedule.customDayWindows.map((w) => w.toJson()).toList(),
+        'wakingHour': workSchedule.wakingHour,
+        'wakingMinute': workSchedule.wakingMinute,
+        'sleepHour': workSchedule.sleepHour,
+        'sleepMinute': workSchedule.sleepMinute,
       },
       'eventTypes': eventTypes.map((e) => {
         'id': e.id,
@@ -101,6 +112,8 @@ class BackupService {
         'visitIndex': a.visitIndex,
         'protocolEnrollmentId': a.protocolEnrollmentId,
         'externalCalendarEventId': a.externalCalendarEventId,
+        'location': a.location,
+        'notes': a.notes,
       }).toList(),
     };
 
@@ -136,12 +149,21 @@ class BackupService {
               ?.map((d) => d as int)
               .toSet() ??
           {1, 2, 3, 4, 5};
+      final customWindows = (wsMap['customDayWindows'] as List<dynamic>?)
+              ?.map((w) => DayTimeWindow.fromJson(w as Map<String, dynamic>))
+              .toList() ??
+          const <DayTimeWindow>[];
       final schedule = WorkSchedule(
         workDays: daysList,
         startHour: (wsMap['startHour'] as int?) ?? 8,
         startMinute: (wsMap['startMinute'] as int?) ?? 0,
         endHour: (wsMap['endHour'] as int?) ?? 18,
         endMinute: (wsMap['endMinute'] as int?) ?? 0,
+        customDayWindows: customWindows,
+        wakingHour: (wsMap['wakingHour'] as int?) ?? 7,
+        wakingMinute: (wsMap['wakingMinute'] as int?) ?? 0,
+        sleepHour: (wsMap['sleepHour'] as int?) ?? 23,
+        sleepMinute: (wsMap['sleepMinute'] as int?) ?? 0,
       );
       await repo.saveWorkSchedule(schedule);
     }
@@ -250,6 +272,8 @@ class BackupService {
             visitIndex: item['visitIndex'] as int?,
             protocolEnrollmentId: item['protocolEnrollmentId'] as String?,
             externalCalendarEventId: item['externalCalendarEventId'] as String?,
+            location: item['location'] as String?,
+            notes: item['notes'] as String?,
           ),
         );
       }
@@ -259,11 +283,24 @@ class BackupService {
       }
     }
 
+    // 6. Restore Preferences (if present)
+    int preferencesCount = 0;
+    if (data['preferences'] is Map<String, dynamic>) {
+      final prefsMap = data['preferences'] as Map<String, dynamic>;
+      for (final entry in prefsMap.entries) {
+        final rawVal = entry.value;
+        if (rawVal == null) continue;
+        await repo.setPreference(entry.key, rawVal.toString());
+        preferencesCount++;
+      }
+    }
+
     return BackupRestoreSummary(
       eventTypesCount: eventTypesCount,
       entitiesCount: entitiesCount,
       protocolEnrollmentsCount: protocolsCount,
       appointmentsCount: appointmentsCount,
+      preferencesCount: preferencesCount,
     );
   }
 
@@ -299,11 +336,18 @@ class BackupService {
       final visitTag = apt.visitIndex != null ? ' (Visit #${apt.visitIndex})' : '';
 
       final summary = '$categoryName - $participantName$visitTag';
-      final description = 'Scheduled via Syncro Engine\n'
-          'Participant: $participantName\n'
-          'Category: $categoryName\n'
-          'Status: ${apt.status.name}\n'
-          'Syncro UID: ${apt.id}';
+      final cleanNotes = apt.notes?.trim();
+      final cleanLocation = apt.location?.trim();
+      final descBuf = StringBuffer()
+        ..writeln('Scheduled via Syncro Engine')
+        ..writeln('Participant: $participantName')
+        ..writeln('Category: $categoryName')
+        ..writeln('Status: ${apt.status.name}');
+      if (cleanNotes != null && cleanNotes.isNotEmpty) {
+        descBuf.writeln('Notes: $cleanNotes');
+      }
+      descBuf.write('Syncro UID: ${apt.id}');
+      final description = descBuf.toString();
 
       final icsStatus = switch (apt.status) {
         AppointmentStatus.confirmed => 'CONFIRMED',
@@ -318,6 +362,9 @@ class BackupService {
       buffer.writeln('DTSTART:${_formatIcsDate(apt.timeRange.start)}');
       buffer.writeln('DTEND:${_formatIcsDate(apt.timeRange.end)}');
       buffer.writeln('SUMMARY:${_escapeIcs(summary)}');
+      if (cleanLocation != null && cleanLocation.isNotEmpty) {
+        buffer.writeln('LOCATION:${_escapeIcs(cleanLocation)}');
+      }
       buffer.writeln('DESCRIPTION:${_escapeIcs(description)}');
       buffer.writeln('STATUS:$icsStatus');
       buffer.writeln('END:VEVENT');
@@ -342,6 +389,7 @@ class BackupService {
     DateTime? dtStart;
     DateTime? dtEnd;
     String? statusStr;
+    String? location;
 
     for (var rawLine in lines) {
       final line = rawLine.trim();
@@ -351,6 +399,7 @@ class BackupService {
         dtStart = null;
         dtEnd = null;
         statusStr = null;
+        location = null;
         continue;
       }
 
@@ -369,6 +418,7 @@ class BackupService {
               eventTypeId: defaultEventTypeId,
               timeRange: TimeRange(start: dtStart, end: dtEnd),
               status: status,
+              location: location,
             ),
           );
         }
@@ -388,6 +438,10 @@ class BackupService {
         dtEnd = _parseIcsDate(val);
       } else if (line.startsWith('STATUS:')) {
         statusStr = line.substring(7).trim();
+      } else if (line.startsWith('LOCATION:')) {
+        final rawLoc = line.substring(9).trim();
+        final unescaped = _unescapeIcs(rawLoc);
+        location = unescaped.isEmpty ? null : unescaped;
       }
     }
 
@@ -455,5 +509,13 @@ class BackupService {
         .replaceAll(';', r'\;')
         .replaceAll(',', r'\,')
         .replaceAll('\n', r'\n');
+  }
+
+  static String _unescapeIcs(String text) {
+    return text
+        .replaceAll(r'\n', '\n')
+        .replaceAll(r'\,', ',')
+        .replaceAll(r'\;', ';')
+        .replaceAll(r'\\', '\\');
   }
 }
